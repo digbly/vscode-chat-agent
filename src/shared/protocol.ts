@@ -74,7 +74,7 @@ export type WebviewMessage =
   | { type: "setPermissionMode"; mode: PermissionMode }
   | {
       type: "updateSetting";
-      key: "language" | "apiBaseUrl" | "allowPrivateWebFetch" | "autoCompact";
+      key: "language" | "allowPrivateWebFetch" | "autoCompact";
       value: string | boolean;
     }
   | { type: "refreshModels" }

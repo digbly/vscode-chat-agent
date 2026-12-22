@@ -1,7 +1,33 @@
+import { existsSync } from "node:fs";
 import esbuild from "esbuild";
 
 const watch = process.argv.includes("--watch");
 const production = process.argv.includes("--production");
+
+// Shell variables take precedence over `.env`.
+if (existsSync(".env")) {
+  process.loadEnvFile(".env");
+}
+
+/** Validate the URL with the runtime's own rules so a bad value fails the build. */
+async function resolveApiBaseUrl() {
+  const raw = (process.env.DIGBLY_API_BASE_URL ?? "").trim();
+  if (!raw) {
+    return "";
+  }
+  const { outputFiles } = await esbuild.build({
+    entryPoints: ["src/core/config.ts"],
+    bundle: true,
+    format: "esm",
+    write: false,
+  });
+  const source = Buffer.from(outputFiles[0].contents).toString("base64");
+  const { normalizeApiBaseUrl } = await import(`data:text/javascript;base64,${source}`);
+  return normalizeApiBaseUrl(raw);
+}
+
+const apiBaseUrl = await resolveApiBaseUrl();
+console.log(`[esbuild] API base URL: ${apiBaseUrl || "(local default)"}`);
 
 /** @type {import("esbuild").BuildOptions} */
 const common = {
@@ -24,6 +50,10 @@ const builds = [
     format: "cjs",
     target: "node20",
     external: ["vscode"],
+    define: {
+      ...common.define,
+      "process.env.DIGBLY_API_BASE_URL": JSON.stringify(apiBaseUrl),
+    },
   },
   {
     ...common,

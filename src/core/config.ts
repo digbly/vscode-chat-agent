@@ -8,7 +8,9 @@
  * redirect requests or leak secrets.
  */
 
-export const DEFAULT_API_BASE_URL = "http://127.0.0.1:8000/v1";
+/** Inlined by `esbuild.mjs` from `DIGBLY_API_BASE_URL` at build time. */
+export const DEFAULT_API_BASE_URL =
+  process.env.DIGBLY_API_BASE_URL || "https://api.digbly.com/v1";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 

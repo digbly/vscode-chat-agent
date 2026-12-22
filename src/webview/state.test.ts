@@ -26,7 +26,6 @@ function conversation(overrides: Partial<UiConversation> = {}): UiConversation {
 function baseState(overrides: Partial<UiState> = {}): UiState {
   return {
     locale: "en",
-    workspace: { name: "demo", root: "/tmp/demo" },
     auth: { signedIn: true, user: { id: "u", email: "dev@example.com" } },
     models: [],
     modelsLoading: false,
@@ -39,7 +38,6 @@ function baseState(overrides: Partial<UiState> = {}): UiState {
     queuedCount: 0,
     context: { usedTokens: 0, windowTokens: 1000, percent: 0 },
     settings: {
-      apiBaseUrl: "http://127.0.0.1:8000/v1",
       oauthClientId: "digbly-vscode",
       allowPrivateWebFetch: false,
       autoCompact: true,

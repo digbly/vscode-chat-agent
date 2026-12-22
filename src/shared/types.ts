@@ -137,7 +137,6 @@ export type PendingPrompt =
   | { kind: "question"; question: QuestionPrompt };
 
 export interface UiSettings {
-  apiBaseUrl: string;
   oauthClientId: string;
   allowPrivateWebFetch: boolean;
   /** Auto-compact history when a request would cross the context budget. */
@@ -150,7 +149,6 @@ export interface UiSettings {
 
 export interface UiState {
   locale: string;
-  workspace: { name: string; root: string } | null;
   auth: AuthState;
   models: ModelInfo[];
   modelsLoading: boolean;

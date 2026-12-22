@@ -39,14 +39,6 @@ export function HistoryIcon(props: IconProps) {
   );
 }
 
-export function FolderIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="M2 4.25A1.25 1.25 0 0 1 3.25 3h2.9c.4 0 .78.19 1.02.51l.6.8h4.98A1.25 1.25 0 0 1 14 5.56v6.19A1.25 1.25 0 0 1 12.75 13h-9.5A1.25 1.25 0 0 1 2 11.75v-7.5Z" />
-    </Icon>
-  );
-}
-
 export function ShieldIcon(props: IconProps) {
   return (
     <Icon {...props}>

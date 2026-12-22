@@ -149,7 +149,6 @@ export function App({ post, listen }: AppProps) {
         <div className="shell">
           <TopBar
             locale={locale}
-            workspace={state.workspace}
             user={state.auth.user}
             canCompact={canCompact}
             onHistory={() => setHistoryOpen(true)}

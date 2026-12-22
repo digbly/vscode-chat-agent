@@ -31,7 +31,7 @@ for the full design, edge cases and test plan.
 
 - VS Code 1.96 or newer.
 - Node.js 20+ and [pnpm](https://pnpm.io/) for development (`pnpm install`).
-- A running Digbly API (`project-builder`), reachable at the configured API base URL. The default
+- A running Digbly API (`project-builder`), reachable at the API base URL set at build time. The default
   is `http://127.0.0.1:8000/v1` for local development.
 - The backend migration that seeds the `digbly-vscode` OAuth client
   (`0077_seed_vscode_oauth_client` in `project-builder`). Run `make migrate` / `alembic upgrade
@@ -56,14 +56,24 @@ can install with `code --install-extension digbly-vscode-0.1.0.vsix` or "Install
 `digbly/vscode-chat-agent` GitHub repository so README links resolve; `package.json` carries the
 matching `repository`, `homepage` and `bugs` metadata.
 
-### Configure the API endpoint
+### API endpoint
 
-The default endpoint is `http://127.0.0.1:8000/v1`. Set it in **Settings → Extensions → Digbly**
-or from the in-chat Settings dialog:
+The endpoint is fixed at build time from `DIGBLY_API_BASE_URL`, read from the shell or from a
+`.env` file in the repository root (the shell wins). Unset or empty means
+`http://127.0.0.1:8000/v1`.
+
+```bash
+DIGBLY_API_BASE_URL=https://api.example.com/v1 pnpm package
+```
+
+HTTPS is required for non-loopback hosts; plain HTTP is accepted only for `127.0.0.1`,
+`localhost` or `[::1]`. URLs with userinfo, query strings or fragments fail the build. Sessions
+are stored per endpoint.
+
+### Settings
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `digbly.apiBaseUrl` | `http://127.0.0.1:8000/v1` | Digbly API base URL. HTTPS is required for non-loopback hosts; plain HTTP is accepted only for `127.0.0.1`, `localhost` or `[::1]`. URLs with userinfo, query strings or fragments are rejected. |
 | `digbly.oauthClientId` | `digbly-vscode` | OAuth client id used for browser sign-in. |
 | `digbly.defaultModel` | empty | Model id from `/v1/models`; empty picks the first available model. |
 | `digbly.defaultReasoningLevel` | empty | Reasoning level for new conversations when the model supports levels. |
@@ -72,8 +82,8 @@ or from the in-chat Settings dialog:
 | `digbly.allowPrivateWebFetch` | `false` | Allow `web_fetch` to reach loopback/private/link-local hosts. Only enable when you trust the content the agent processes. |
 | `digbly.autoCompact` | `true` | Automatically compact old history when a request would cross the context budget (trim oversized tool results, then summarize older turns); also retries once after a context-overflow error. |
 
-Changing `digbly.apiBaseUrl` or `digbly.oauthClientId` signs the current session out; sign in again
-against the new server. Conversations and model selections are per workspace folder.
+Changing `digbly.oauthClientId` signs the current session out; sign in again
+with the new client. Conversations and model selections are per workspace folder.
 
 ## Sign in
 
@@ -122,7 +132,7 @@ safety rules). Signing in also works against a remote HTTPS deployment of the AP
   the model's `context_window`; refreshing/compacting updates it.
 - **History**: the conversation picker lists conversations for the current folder (newest first);
   rename inline, delete (with confirmation), or start a new conversation.
-- **Settings dialog**: language, API base URL (saved on Save), allow-private-fetch, auto-compact,
+- **Settings dialog**: language, allow-private-fetch, auto-compact,
   sign out, version. Workspace-level VS Code settings still apply.
 
 ### Conversations and storage
@@ -311,7 +321,7 @@ external network is required.
    works.
 9. Switch language in Settings (for example Tiếng Việt, 日本語) → UI retranslates live; light/dark
    themes both remain readable; narrow sidebar and wide editor panel layouts hold up.
-10. Switch API base URL → session signs out; invalid URL is rejected with a readable error.
+10. Build with an invalid `DIGBLY_API_BASE_URL` → the build fails with a readable error.
 11. Open the sidebar and editor panel together; confirm both stream and can answer prompts.
 12. Toggle read-only mode → write/shell tools disappear; full access requires the warning.
 

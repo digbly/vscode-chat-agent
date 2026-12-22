@@ -34,7 +34,7 @@ import type {
 } from "../shared/types";
 import { AuthService, type TokenStorage } from "../core/auth";
 import { DigblyClient } from "../core/client";
-import { DEFAULT_API_BASE_URL, normalizeApiBaseUrl } from "../core/config";
+import { DEFAULT_API_BASE_URL as API_BASE_URL } from "../core/config";
 import { CompactionError, compactMessages } from "../core/agent/compaction";
 import {
   fitMessages,
@@ -68,7 +68,8 @@ import {
 } from "../core/conversations";
 import type { WebviewBridge } from "./webviewBridge";
 
-const SECRET_KEY = "digbly.auth.tokens";
+// Scoped by server so a rebuild for another endpoint never receives old tokens.
+const SECRET_KEY = `digbly.auth.tokens:${API_BASE_URL}`;
 const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
 const QUESTION_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_ATTACHMENTS = 5;
@@ -328,19 +329,9 @@ export class ChatController implements vscode.Disposable {
 
   private readSettings(previous?: UiSettings): RawSettings {
     const config = this.config;
-    const rawBase = config.get<string>("apiBaseUrl", DEFAULT_API_BASE_URL);
-    let apiBaseUrl = previous?.apiBaseUrl ?? DEFAULT_API_BASE_URL;
-    let warning: string | undefined;
-    try {
-      apiBaseUrl = normalizeApiBaseUrl(rawBase);
-    } catch (error) {
-      warning = error instanceof Error ? error.message : String(error);
-    }
     const rawClientId = String(config.get<string>("oauthClientId", "digbly-vscode") || "").trim();
     return {
-      warning,
       settings: {
-        apiBaseUrl,
         oauthClientId: rawClientId || previous?.oauthClientId || "digbly-vscode",
         allowPrivateWebFetch: config.get<boolean>("allowPrivateWebFetch", false) === true,
         autoCompact: config.get<boolean>("autoCompact", true) !== false,
@@ -361,13 +352,13 @@ export class ChatController implements vscode.Disposable {
 
   private createServices(settings: UiSettings): { auth: AuthService; client: DigblyClient } {
     const auth = new AuthService({
-      apiBaseUrl: settings.apiBaseUrl,
+      apiBaseUrl: API_BASE_URL,
       clientId: settings.oauthClientId,
       storage: this.secrets,
       openExternal: this.openExternal,
       onSessionLost: () => this.handleSessionLost(),
     });
-    const client = new DigblyClient({ apiBaseUrl: settings.apiBaseUrl, auth, clientType: "desktop" });
+    const client = new DigblyClient({ apiBaseUrl: API_BASE_URL, auth, clientType: "desktop" });
     return { auth, client };
   }
 
@@ -383,17 +374,12 @@ export class ChatController implements vscode.Disposable {
       return;
     }
     const previous = this.settings;
-    // An invalid URL in settings keeps the previous endpoint (warning shown)
-    // instead of silently reconfiguring the client and signing the user out.
     const raw = this.readSettings(previous);
     const next = raw.settings;
     this.settings = next;
     this.locale = this.resolveLocale(next.language);
-    if (raw.warning) {
-      this.toast(raw.warning, "warning");
-    }
     const endpointChanged =
-      previous.apiBaseUrl !== next.apiBaseUrl || previous.oauthClientId !== next.oauthClientId;
+      previous.oauthClientId !== next.oauthClientId;
     if (endpointChanged) {
       await this.reconfigureServices(next);
       return;
@@ -449,11 +435,6 @@ export class ChatController implements vscode.Disposable {
 
   private workspaceRoot(): string | null {
     return this.workspaceFolder()?.uri.fsPath ?? null;
-  }
-
-  private workspaceInfo(): UiState["workspace"] {
-    const folder = this.workspaceFolder();
-    return folder ? { name: folder.name, root: folder.uri.fsPath } : null;
   }
 
   private async listConversations(): Promise<ConversationMeta[]> {
@@ -611,7 +592,6 @@ export class ChatController implements vscode.Disposable {
     const conversation = this.conversation;
     return {
       locale: this.locale,
-      workspace: this.workspaceInfo(),
       auth: { ...this.authState, user: this.user ?? this.authState.user },
       models: this.models,
       modelsLoading: this.modelsLoading,
@@ -1004,7 +984,7 @@ export class ChatController implements vscode.Disposable {
   }
 
   private async updateSetting(
-    key: "language" | "apiBaseUrl" | "allowPrivateWebFetch" | "autoCompact",
+    key: "language" | "allowPrivateWebFetch" | "autoCompact",
     value: string | boolean,
   ): Promise<void> {
     if (key === "language") {
@@ -1032,27 +1012,6 @@ export class ChatController implements vscode.Disposable {
       await this.config.update("autoCompact", next, vscode.ConfigurationTarget.Global);
       this.broadcastState();
       return;
-    }
-    if (key === "apiBaseUrl") {
-      if (typeof value !== "string") {
-        return;
-      }
-      let normalized: string;
-      try {
-        normalized = normalizeApiBaseUrl(value);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        this.toast(message, "error");
-        return;
-      }
-      if (normalized === this.settings.apiBaseUrl) {
-        return;
-      }
-      this.settings = { ...this.settings, apiBaseUrl: normalized };
-      await this.config.update("apiBaseUrl", normalized, vscode.ConfigurationTarget.Global);
-      // The configuration-change listener reconfigures services; calling it
-      // directly as well keeps the UI responsive if the listener is delayed.
-      await this.reconfigureServices(this.settings);
     }
   }
 

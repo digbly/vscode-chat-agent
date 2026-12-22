@@ -101,12 +101,6 @@
     "configuration": {
       "title": "Digbly",
       "properties": {
-        "digbly.apiBaseUrl": {
-          "type": "string",
-          "default": "http://127.0.0.1:8000/v1",
-          "markdownDescription": "Digbly API base URL (`https://host/v1`). Plain HTTP is accepted only for loopback development endpoints.",
-          "order": 1
-        },
         "digbly.oauthClientId": {
           "type": "string",
           "default": "digbly-vscode",

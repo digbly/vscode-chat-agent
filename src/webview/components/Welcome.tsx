@@ -1,6 +1,6 @@
 /**
  * Signed-out welcome screen: brand mark, short pitch, sign-in button with
- * busy/error states, API endpoint preview and the settings gear.
+ * busy/error states and the settings gear.
  */
 
 import { t } from "../../i18n";
@@ -74,13 +74,6 @@ export function Welcome({ locale, state, post, onOpenSettings }: WelcomeProps) {
         <p className="welcome-hint">
           {t(locale, "Complete sign-in in your browser; this window will update automatically.")}
         </p>
-
-        <div className="welcome-endpoint">
-          <span className="welcome-endpoint-label">{t(locale, "API endpoint")}</span>
-          <code className="welcome-endpoint-value" title={state.settings.apiBaseUrl}>
-            {state.settings.apiBaseUrl}
-          </code>
-        </div>
       </div>
 
       <div className="welcome-footer">

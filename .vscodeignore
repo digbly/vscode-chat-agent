@@ -10,6 +10,8 @@ esbuild.mjs
 pnpm-lock.yaml
 pnpm-workspace.yaml
 .gitignore
+.env
+.env.*
 AGENTS.md
 TASKS.md
 **/*.map

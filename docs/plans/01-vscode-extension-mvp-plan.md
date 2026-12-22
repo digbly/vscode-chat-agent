@@ -137,7 +137,8 @@ typed `HostMessage`/`WebviewMessage` unions. Flow:
 Security: webview CSP (`default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; img-src
 ${webview.cspSource} data: https:; script-src 'nonce-...'`), Markdown rendered with `html: false`
 and safe link validation, tool output and transcripts treated as untrusted text. Tokens never
-enter the webview or settings; only stored in `SecretStorage`. API base URL: HTTPS required for
+enter the webview or settings; only stored in `SecretStorage`. API base URL: fixed at build time from
+`DIGBLY_API_BASE_URL` (tokens stored per URL); HTTPS required for
 non-loopback hosts; loopback HTTP allowed for development; userinfo/query/fragment rejected.
 
 ### Persistence
@@ -204,7 +205,7 @@ UI/host:
   truncated? keep full but scrollable; large single messages render lazily? acceptable).
 - Conversation file corrupt/missing → skip; delete current conversation → new empty conversation.
 - Workspace folder change while busy → stop turn, switch conversation list to the new workspace.
-- Config change: API base URL change/sign-out clears models/auth; language change updates UI live;
+- Config change: OAuth client id change/sign-out clears models/auth; language change updates UI live;
   model default change applies to new conversations.
 - User sends while busy → queued (shown as queued count), sent after turn ends; stop clears queue?
   (keeps queue? — MVP: stop leaves queue; user can send again).

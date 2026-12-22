@@ -1,10 +1,9 @@
 /**
- * Settings dialog: language (applies immediately), API base URL (saved only
- * when Save is clicked), private web-fetch permission (applies immediately),
+ * Settings dialog: language (applies immediately), private web-fetch permission (applies immediately),
  * sign-out and version.
  */
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useId } from "react";
 
 import { localeOptions, t } from "../../i18n";
 import type { UiSettings } from "../../shared/types";
@@ -32,29 +31,8 @@ export function SettingsModal({
   onSignOut,
 }: SettingsModalProps) {
   const languageId = useId();
-  const apiId = useId();
   const privateId = useId();
   const autoCompactId = useId();
-  const [apiUrl, setApiUrl] = useState(settings.apiBaseUrl);
-
-  // Reflect a normalized value or an external configuration change, but never
-  // while the user is only typing (settings.apiBaseUrl is unchanged then).
-  useEffect(() => {
-    setApiUrl(settings.apiBaseUrl);
-  }, [settings.apiBaseUrl]);
-
-  const trimmedApiUrl = apiUrl.trim();
-  const apiDirty = trimmedApiUrl !== settings.apiBaseUrl;
-  const canSaveApi = apiDirty && trimmedApiUrl.length > 0;
-
-  const saveApiUrl = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!canSaveApi) {
-      return;
-    }
-    post({ type: "updateSetting", key: "apiBaseUrl", value: trimmedApiUrl });
-  };
-
   return (
     <Modal
       title={t(locale, "Settings")}
@@ -89,34 +67,6 @@ export function SettingsModal({
             <ChevronDownIcon size={13} className="select-chevron" />
           </span>
         </div>
-
-        <form className="settings-section" onSubmit={saveApiUrl}>
-          <label className="settings-label" htmlFor={apiId}>
-            {t(locale, "API base URL")}
-          </label>
-          <div className="settings-api-row">
-            <input
-              id={apiId}
-              type="text"
-              className="text-input"
-              value={apiUrl}
-              onChange={(event) => setApiUrl(event.target.value)}
-              placeholder="https://api.example.com/v1"
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="off"
-            />
-            <button type="submit" className="btn btn-primary" disabled={!canSaveApi}>
-              {t(locale, "Save")}
-            </button>
-          </div>
-          <p className="settings-hint">
-            {t(
-              locale,
-              "HTTPS is required for remote hosts; plain HTTP is accepted only for localhost and 127.0.0.1.",
-            )}
-          </p>
-        </form>
 
         <div className="settings-section">
           <label className="checkbox-row" htmlFor={privateId}>

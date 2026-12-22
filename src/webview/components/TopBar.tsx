@@ -1,5 +1,5 @@
 /**
- * Signed-in top bar: history toggle, workspace name, new chat, compact,
+ * Signed-in top bar: history toggle, new chat, compact,
  * settings, account chip and sign-out.
  */
 
@@ -8,7 +8,6 @@ import type { UserInfo } from "../../shared/types";
 import { displayNameFor, initialsFor } from "../format";
 import {
   CompactIcon,
-  FolderIcon,
   GearIcon,
   HistoryIcon,
   PlusIcon,
@@ -17,7 +16,6 @@ import {
 
 export interface TopBarProps {
   locale: string;
-  workspace: { name: string; root: string } | null;
   user?: UserInfo;
   canCompact: boolean;
   onHistory: () => void;
@@ -29,7 +27,6 @@ export interface TopBarProps {
 
 export function TopBar({
   locale,
-  workspace,
   user,
   canCompact,
   onHistory,
@@ -38,8 +35,6 @@ export function TopBar({
   onSettings,
   onSignOut,
 }: TopBarProps) {
-  const folderLabel = workspace?.name ?? t(locale, "No folder open");
-  const folderTitle = workspace?.root ?? t(locale, "No folder open");
   const name = displayNameFor(user);
   const accountTitle = user
     ? [user.fullName?.trim(), user.email].filter(Boolean).join(" · ")
@@ -58,10 +53,6 @@ export function TopBar({
         >
           <HistoryIcon size={16} />
         </button>
-        <div className="workspace-chip" title={folderTitle}>
-          <FolderIcon size={14} />
-          <span className="workspace-name">{folderLabel}</span>
-        </div>
       </div>
       <div className="topbar-actions">
         <button
