@@ -534,18 +534,19 @@ body[data-location="editor"] {
 .composer-controls {
   flex: 1 1 auto;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 2px 8px;
+  gap: 8px;
   min-width: 0;
 }
 
+/* Stay on one row: a long model name truncates before the permission picker. */
 .model-pickers {
+  flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  min-width: 0;
+  min-width: 110px;
   max-width: 100%;
   margin-left: auto;
 }
@@ -621,6 +622,12 @@ body[data-location="editor"] {
 
 .reasoning-picker {
   flex: none;
+}
+
+/* Keep the full label until only the model pickers' min-width (+ gap) is left. */
+.permission-picker {
+  flex: none;
+  max-width: calc(100% - 118px);
 }
 
 .permission-picker.is-warning {
