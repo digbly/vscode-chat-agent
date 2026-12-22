@@ -1,0 +1,223 @@
+/**
+ * Condense older history into one checkpoint message (`/compact`).
+ *
+ * Groups (an assistant tool call plus its tool replies) are split at a user
+ * boundary: the newest `keepRecentGroups` groups stay verbatim and the leading
+ * span is summarized by one model call with no tools. The checkpoint is a user
+ * message starting with `COMPACTION_HEADING`, which the context fitter pins and
+ * which can be summarized again on a later compaction. A summary that does not
+ * shrink the span enough is rejected so the checkpoint never grows the request.
+ */
+
+import {
+  COMPACTION_HEADING,
+  KEEP_RECENT_GROUPS,
+  MESSAGE_OVERHEAD_TOKENS,
+  estimateRequestTokens,
+  estimateTextTokens,
+} from "./contextBudget";
+import type { ChatGateway, CompactionResult, ModelContentPart, ModelMessage } from "./types";
+import { isAbortError } from "../errors";
+
+export { COMPACTION_HEADING };
+export const MIN_SHRINK_RATIO = 0.5;
+
+export const SUMMARY_INSTRUCTION =
+  "Summarize the conversation above so it can replace that part of the history. " +
+  "Keep every decision, file path, command, error and open task the assistant " +
+  "still needs. Write compact plain text, no headings, no preamble, and do not " +
+  "repeat this instruction.";
+
+export type CompactionErrorCode =
+  | "not_enough_history"
+  | "summary_too_large"
+  | "empty_summary"
+  | "cancelled"
+  | "failed";
+
+export class CompactionError extends Error {
+  readonly code: CompactionErrorCode;
+
+  constructor(message: string, code: CompactionErrorCode) {
+    super(message);
+    this.name = "CompactionError";
+    this.code = code;
+  }
+}
+
+export interface CompactMessagesOptions {
+  gateway: ChatGateway;
+  model: string;
+  messages: ModelMessage[];
+  signal: AbortSignal;
+  keepRecentGroups?: number;
+  reasoningLevel?: string;
+}
+
+/** Return the checkpoint message text for a summary. */
+export function checkpointContent(summary: string): string {
+  return `${COMPACTION_HEADING}\n\n${summary.trim()}`;
+}
+
+/** Group an assistant tool call with its tool replies; everything else is one group. */
+function groupMessages(messages: readonly ModelMessage[]): ModelMessage[][] {
+  const groups: ModelMessage[][] = [];
+  let current: ModelMessage[] | null = null;
+  for (const message of messages) {
+    if (message.role === "assistant" && message.tool_calls && message.tool_calls.length > 0) {
+      current = [message];
+      groups.push(current);
+    } else if (message.role === "tool" && current !== null) {
+      current.push(message);
+    } else {
+      current = null;
+      groups.push([message]);
+    }
+  }
+  return groups;
+}
+
+/** Flatten content parts to plain text for the summarization request. */
+function plainContent(content: ModelMessage["content"]): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return content == null ? "" : String(content);
+  }
+  const parts: string[] = [];
+  for (const part of content as ModelContentPart[]) {
+    if (!part || typeof part !== "object") {
+      continue;
+    }
+    if (part.type === "text") {
+      parts.push(part.text);
+    } else if (part.type === "image_url") {
+      parts.push("[image]");
+    }
+  }
+  return parts.join("\n");
+}
+
+function plainMessage(message: ModelMessage): ModelMessage {
+  const plain: ModelMessage = {
+    role: message.role,
+    content: plainContent(message.content),
+  };
+  if (message.role === "tool" && message.tool_call_id !== undefined) {
+    plain.tool_call_id = message.tool_call_id;
+  }
+  if (message.role === "assistant" && message.tool_calls && message.tool_calls.length > 0) {
+    plain.tool_calls = message.tool_calls.map((call) => ({
+      id: call.id,
+      type: "function" as const,
+      function: { name: call.function.name, arguments: call.function.arguments },
+    }));
+  }
+  return plain;
+}
+
+function isCheckpoint(message: ModelMessage | undefined): boolean {
+  return (
+    message !== undefined &&
+    message.role === "user" &&
+    typeof message.content === "string" &&
+    message.content.startsWith(COMPACTION_HEADING)
+  );
+}
+
+/**
+ * Compact `messages` into a checkpoint plus a verbatim tail.
+ *
+ * Throws `CompactionError` with a readable reason:
+ * - `not_enough_history`: fewer than `keepRecentGroups` groups after a user boundary;
+ * - `summary_too_large`: the summary is not at least half the size it replaces;
+ * - `empty_summary`: the model returned no summary text;
+ * - `cancelled` / `failed`: the summarization request was stopped or failed.
+ */
+export async function compactMessages(options: CompactMessagesOptions): Promise<CompactionResult> {
+  const messages = options.messages ?? [];
+  // Leading system messages stay outside compaction.
+  const groups = groupMessages(messages);
+  let pinned = 0;
+  while (
+    pinned < groups.length &&
+    groups[pinned]!.length === 1 &&
+    groups[pinned]![0]!.role === "system"
+  ) {
+    pinned += 1;
+  }
+  const keep = Math.max(2, options.keepRecentGroups ?? KEEP_RECENT_GROUPS);
+  let tailStart = Math.max(pinned, groups.length - keep);
+  // The retained tail must begin on a user turn so the replaced span never ends
+  // in the middle of an assistant/tool exchange.
+  while (tailStart > pinned && groups[tailStart]![0]!.role !== "user") {
+    tailStart -= 1;
+  }
+  if (tailStart <= pinned || groups.length - tailStart < 2) {
+    throw new CompactionError("there is not enough history to compact yet", "not_enough_history");
+  }
+  // Never compact a lone checkpoint with nothing older around it.
+  const spanGroups = groups.slice(pinned, tailStart);
+  const span = spanGroups.flat();
+  if (span.length === 0 || (span.length === 1 && isCheckpoint(span[0]))) {
+    throw new CompactionError("there is not enough history to compact yet", "not_enough_history");
+  }
+
+  const summaryRequest: ModelMessage[] = [
+    ...span.map(plainMessage),
+    { role: "user", content: SUMMARY_INSTRUCTION },
+  ];
+  let summary = "";
+  try {
+    const stream = options.gateway.streamChat({
+      model: options.model,
+      messages: summaryRequest,
+      signal: options.signal,
+      reasoningEffort:
+        options.reasoningLevel && options.reasoningLevel !== "off" ? options.reasoningLevel : undefined,
+    });
+    for await (const event of stream) {
+      if (options.signal.aborted) {
+        throw new CompactionError("the compaction request was stopped", "cancelled");
+      }
+      if (event.type === "text") {
+        summary += event.text;
+      }
+    }
+  } catch (error) {
+    if (error instanceof CompactionError) {
+      throw error;
+    }
+    if (options.signal.aborted || isAbortError(error)) {
+      throw new CompactionError("the compaction request was stopped", "cancelled");
+    }
+    throw new CompactionError(
+      error instanceof Error ? error.message : String(error),
+      "failed",
+    );
+  }
+  const cleaned = summary.replace(/\s+/g, " ").trim();
+  if (!cleaned) {
+    throw new CompactionError("the model did not return a summary", "empty_summary");
+  }
+
+  const checkpoint: ModelMessage = { role: "user", content: checkpointContent(cleaned) };
+  const spanTokens = estimateRequestTokens(span);
+  const summaryTokens = estimateTextTokens(checkpoint.content as string) + MESSAGE_OVERHEAD_TOKENS;
+  if (spanTokens > 0 && summaryTokens >= spanTokens * MIN_SHRINK_RATIO) {
+    throw new CompactionError(
+      "the summary is not shorter than the history it replaces",
+      "summary_too_large",
+    );
+  }
+  const leadingSystem = groups.slice(0, pinned).flat();
+  const tail = groups.slice(tailStart).flat();
+  const nextMessages: ModelMessage[] = [...leadingSystem, checkpoint, ...tail];
+  const savedTokens = Math.max(0, estimateRequestTokens(span) - estimateRequestTokens([checkpoint]));
+  return {
+    messages: nextMessages,
+    compactedTurns: spanGroups.length,
+    savedTokens,
+  };
+}

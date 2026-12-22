@@ -1,0 +1,17 @@
+.vscode/**
+.github/**
+docs/**
+src/**
+test/**
+scripts/**
+tsconfig.json
+vitest.config.ts
+esbuild.mjs
+pnpm-lock.yaml
+pnpm-workspace.yaml
+.gitignore
+AGENTS.md
+TASKS.md
+**/*.map
+**/*.test.ts
+vitest.config.mts

@@ -1,0 +1,202 @@
+{
+  "name": "digbly-vscode",
+  "displayName": "Digbly",
+  "description": "Digbly coding agent for VS Code: chat with an AI agent that reads, edits and runs your workspace.",
+  "version": "0.1.0",
+  "publisher": "digbly",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Machine Learning",
+    "Other"
+  ],
+  "keywords": [
+    "digbly",
+    "agent",
+    "ai",
+    "chat",
+    "coding agent"
+  ],
+  "main": "./dist/extension.js",
+  "icon": "media/digbly-icon.png",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "digbly",
+          "title": "Digbly",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "digbly": [
+        {
+          "type": "webview",
+          "id": "digbly.chatView",
+          "name": "Chat",
+          "contextualTitle": "Digbly"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "digbly.openChat",
+        "title": "Digbly: Open Chat",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "digbly.openChatInEditor",
+        "title": "Digbly: Open Chat in Editor",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "digbly.newConversation",
+        "title": "Digbly: New Conversation",
+        "icon": "$(add)"
+      },
+      {
+        "command": "digbly.signIn",
+        "title": "Digbly: Sign In"
+      },
+      {
+        "command": "digbly.signOut",
+        "title": "Digbly: Sign Out"
+      },
+      {
+        "command": "digbly.compactConversation",
+        "title": "Digbly: Compact Conversation"
+      },
+      {
+        "command": "digbly.openSettings",
+        "title": "Digbly: Open Settings"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "digbly.newConversation",
+          "when": "view == digbly.chatView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "digbly.openChatInEditor",
+          "when": "view == digbly.chatView",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Digbly",
+      "properties": {
+        "digbly.apiBaseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8000/v1",
+          "markdownDescription": "Digbly API base URL (`https://host/v1`). Plain HTTP is accepted only for loopback development endpoints.",
+          "order": 1
+        },
+        "digbly.oauthClientId": {
+          "type": "string",
+          "default": "digbly-vscode",
+          "description": "OAuth client id used for browser sign-in (loopback PKCE).",
+          "order": 2
+        },
+        "digbly.defaultModel": {
+          "type": "string",
+          "default": "",
+          "description": "Default chat model id from the gateway. Empty selects the first available model.",
+          "order": 3
+        },
+        "digbly.defaultReasoningLevel": {
+          "type": "string",
+          "default": "",
+          "description": "Default reasoning level for models that support it. Empty uses the model's first supported level.",
+          "order": 4
+        },
+        "digbly.defaultPermissionMode": {
+          "type": "string",
+          "enum": [
+            "read_only",
+            "workspace_write",
+            "full_access"
+          ],
+          "enumDescriptions": [
+            "Read files only; no writes and no shell commands.",
+            "Write inside the workspace folder and run commands; risky or outside commands need approval.",
+            "Write anywhere and run commands without approval."
+          ],
+          "default": "workspace_write",
+          "description": "Permission mode for new conversations.",
+          "order": 5
+        },
+        "digbly.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "pl",
+            "da",
+            "de",
+            "pt",
+            "cs",
+            "es",
+            "ru",
+            "th",
+            "fr",
+            "sv",
+            "uk",
+            "it",
+            "ja",
+            "zh",
+            "nl",
+            "ko",
+            "vi",
+            "no",
+            "tr",
+            "id"
+          ],
+          "default": "auto",
+          "description": "UI language. Auto follows the VS Code display language and falls back to English.",
+          "order": 6
+        },
+        "digbly.allowPrivateWebFetch": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow web_fetch to reach loopback, private and link-local addresses. Only enable when you trust the content the agent processes.",
+          "order": 7
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "i18n:extract": "node scripts/extract-i18n.mjs",
+    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "package": "pnpm build && pnpm exec vsce package --no-dependencies --skip-license --baseContentUrl https://github.com/juzaweb/digbly-vscode-ext/blob/main --baseImagesUrl https://github.com/juzaweb/digbly-vscode-ext/raw/main"
+  },
+  "dependencies": {
+    "fast-glob": "^3.3.3",
+    "markdown-it": "^14.3.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/vscode": "1.96.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}
