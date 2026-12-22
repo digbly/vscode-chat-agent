@@ -32,6 +32,7 @@ import type {
   UserInfo,
   UserTranscriptItem,
 } from "../shared/types";
+import { createApiFetch } from "../core/apiFetch";
 import { AuthService, type TokenStorage } from "../core/auth";
 import { DigblyClient } from "../core/client";
 import { DEFAULT_API_BASE_URL as API_BASE_URL } from "../core/config";
@@ -350,14 +351,16 @@ export class ChatController implements vscode.Disposable {
   }
 
   private createServices(settings: UiSettings): { auth: AuthService; client: DigblyClient } {
+    const fetchImpl = createApiFetch(API_BASE_URL);
     const auth = new AuthService({
       apiBaseUrl: API_BASE_URL,
+      fetchImpl,
       clientId: settings.oauthClientId,
       storage: this.secrets,
       openExternal: this.openExternal,
       onSessionLost: () => this.handleSessionLost(),
     });
-    const client = new DigblyClient({ apiBaseUrl: API_BASE_URL, auth, clientType: "desktop" });
+    const client = new DigblyClient({ apiBaseUrl: API_BASE_URL, auth, clientType: "desktop", fetchImpl });
     return { auth, client };
   }
 
