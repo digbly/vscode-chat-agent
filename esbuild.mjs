@@ -4,8 +4,9 @@ import esbuild from "esbuild";
 const watch = process.argv.includes("--watch");
 const production = process.argv.includes("--production");
 
-// Shell variables take precedence over `.env`.
-if (existsSync(".env")) {
+// `.env` is for development only, so a release never picks up a local endpoint.
+// Shell variables take precedence over it.
+if (!production && existsSync(".env")) {
   process.loadEnvFile(".env");
 }
 
@@ -13,7 +14,8 @@ if (existsSync(".env")) {
 async function resolveApiBaseUrl() {
   const raw = (process.env.DIGBLY_API_BASE_URL ?? "").trim();
   if (!raw) {
-    return "";
+    // Let the bundled module below fall back to its own default.
+    delete process.env.DIGBLY_API_BASE_URL;
   }
   const { outputFiles } = await esbuild.build({
     entryPoints: ["src/core/config.ts"],
@@ -27,7 +29,7 @@ async function resolveApiBaseUrl() {
 }
 
 const apiBaseUrl = await resolveApiBaseUrl();
-console.log(`[esbuild] API base URL: ${apiBaseUrl || "(local default)"}`);
+console.log(`[esbuild] API base URL: ${apiBaseUrl}`);
 
 /** @type {import("esbuild").BuildOptions} */
 const common = {

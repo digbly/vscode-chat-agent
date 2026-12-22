@@ -30,9 +30,9 @@ for the full design, edge cases and test plan.
 ## Requirements
 
 - VS Code 1.96 or newer.
-- Node.js 20+ and [pnpm](https://pnpm.io/) for development (`pnpm install`).
+- Node.js 20.12+ and [pnpm](https://pnpm.io/) for development (`pnpm install`).
 - A running Digbly API (`project-builder`), reachable at the API base URL set at build time. The default
-  is `http://127.0.0.1:8000/v1` for local development.
+  is `https://api.digbly.com/v1`.
 - The backend migration that seeds the `digbly-vscode` OAuth client
   (`0077_seed_vscode_oauth_client` in `project-builder`). Run `make migrate` / `alembic upgrade
   head` there, or ask an administrator to register a loopback OAuth client with id
@@ -58,11 +58,15 @@ matching `repository`, `homepage` and `bugs` metadata.
 
 ### API endpoint
 
-The endpoint is fixed at build time from `DIGBLY_API_BASE_URL`, read from the shell or from a
-`.env` file in the repository root (the shell wins). Unset or empty means
-`http://127.0.0.1:8000/v1`.
+The endpoint is fixed at build time from `DIGBLY_API_BASE_URL`. Unset or empty means
+`https://api.digbly.com/v1`. Development builds (`pnpm build`, `pnpm watch`) also read a `.env`
+file in the repository root (the shell wins); `pnpm package` ignores it.
 
 ```bash
+# .env, for a local backend
+DIGBLY_API_BASE_URL=http://127.0.0.1:8000/v1
+
+# package for another server
 DIGBLY_API_BASE_URL=https://api.example.com/v1 pnpm package
 ```
 

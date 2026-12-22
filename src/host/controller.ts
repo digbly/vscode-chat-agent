@@ -70,6 +70,8 @@ import type { WebviewBridge } from "./webviewBridge";
 
 // Scoped by server so a rebuild for another endpoint never receives old tokens.
 const SECRET_KEY = `digbly.auth.tokens:${API_BASE_URL}`;
+/** Unscoped key used by earlier builds; its server is unknown, so it is only deleted. */
+const LEGACY_SECRET_KEY = "digbly.auth.tokens";
 const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
 const QUESTION_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_ATTACHMENTS = 5;
@@ -81,11 +83,6 @@ const IGNORED_DIRS =
   "{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/.next/**,**/coverage/**,**/.cache/**,**/vendor/**,**/__pycache__/**,**/.venv/**,**/target/**}";
 
 const REASONING_ORDER = ["low", "medium", "high"];
-
-interface RawSettings {
-  settings: UiSettings;
-  warning?: string;
-}
 
 function parsePermissionMode(value: unknown): PermissionMode {
   return PERMISSION_MODES.includes(value as PermissionMode)
@@ -170,10 +167,9 @@ export class ChatController implements vscode.Disposable {
       write: (value: string) => Promise.resolve(this.extensionContext.secrets.store(SECRET_KEY, value)),
       clear: () => Promise.resolve(this.extensionContext.secrets.delete(SECRET_KEY)),
     };
-    const raw = this.readSettings();
-    this.settings = raw.settings;
-    this.locale = this.resolveLocale(raw.settings.language);
-    this.permissionMode = raw.settings.defaultPermissionMode;
+    this.settings = this.readSettings();
+    this.locale = this.resolveLocale(this.settings.language);
+    this.permissionMode = this.settings.defaultPermissionMode;
     const services = this.createServices(this.settings);
     this.auth = services.auth;
     this.client = services.client;
@@ -194,6 +190,11 @@ export class ChatController implements vscode.Disposable {
   // -------------------------------------------------------------------------
 
   async initialize(): Promise<void> {
+    try {
+      await this.extensionContext.secrets.delete(LEGACY_SECRET_KEY);
+    } catch {
+      // Retried on the next activation.
+    }
     try {
       await this.store.ensureDirectory();
     } catch {
@@ -327,19 +328,17 @@ export class ChatController implements vscode.Disposable {
     return vscode.workspace.getConfiguration("digbly");
   }
 
-  private readSettings(previous?: UiSettings): RawSettings {
+  private readSettings(previous?: UiSettings): UiSettings {
     const config = this.config;
     const rawClientId = String(config.get<string>("oauthClientId", "digbly-vscode") || "").trim();
     return {
-      settings: {
-        oauthClientId: rawClientId || previous?.oauthClientId || "digbly-vscode",
-        allowPrivateWebFetch: config.get<boolean>("allowPrivateWebFetch", false) === true,
-        autoCompact: config.get<boolean>("autoCompact", true) !== false,
-        defaultModel: String(config.get<string>("defaultModel", "") || "").trim(),
-        defaultReasoningLevel: String(config.get<string>("defaultReasoningLevel", "") || "").trim(),
-        defaultPermissionMode: parsePermissionMode(config.get("defaultPermissionMode", "workspace_write")),
-        language: String(config.get<string>("language", "auto") || "auto"),
-      },
+      oauthClientId: rawClientId || previous?.oauthClientId || "digbly-vscode",
+      allowPrivateWebFetch: config.get<boolean>("allowPrivateWebFetch", false) === true,
+      autoCompact: config.get<boolean>("autoCompact", true) !== false,
+      defaultModel: String(config.get<string>("defaultModel", "") || "").trim(),
+      defaultReasoningLevel: String(config.get<string>("defaultReasoningLevel", "") || "").trim(),
+      defaultPermissionMode: parsePermissionMode(config.get("defaultPermissionMode", "workspace_write")),
+      language: String(config.get<string>("language", "auto") || "auto"),
     };
   }
 
@@ -374,8 +373,7 @@ export class ChatController implements vscode.Disposable {
       return;
     }
     const previous = this.settings;
-    const raw = this.readSettings(previous);
-    const next = raw.settings;
+    const next = this.readSettings(previous);
     this.settings = next;
     this.locale = this.resolveLocale(next.language);
     const endpointChanged =
