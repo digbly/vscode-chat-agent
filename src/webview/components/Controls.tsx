@@ -1,10 +1,7 @@
 /**
- * Controls row: model picker, reasoning picker (when supported), permission
- * mode selector with its description, the context meter and the model-list
- * error banner.
+ * Composer toolbar pickers (permission mode, model, reasoning level when
+ * supported) and the model-list error banner.
  */
-
-import { useId } from "react";
 
 import { t } from "../../i18n";
 import {
@@ -19,14 +16,12 @@ import {
   permissionModeLabel,
   reasoningLabel,
 } from "../labels";
-import { ContextMeter } from "./ContextMeter";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
   ChevronDownIcon,
-  InfoIcon,
+  ShieldIcon,
 } from "./icons";
-
 
 function modelOptionLabel(model: ModelInfo): string {
   return model.alias && model.alias !== model.id ? `${model.alias} (${model.id})` : model.id;
@@ -41,10 +36,6 @@ export interface ControlsProps {
 }
 
 export function Controls({ locale, state, post, onFullAccessRequest }: ControlsProps) {
-  const modelId = useId();
-  const reasoningId = useId();
-  const permissionLabelId = useId();
-
   const selectedModel = state.models.find((model) => model.id === state.model);
   const levels = selectedModel?.reasoningLevels ?? [];
   const showReasoning = levels.length > 0;
@@ -80,112 +71,94 @@ export function Controls({ locale, state, post, onFullAccessRequest }: ControlsP
   const fullAccess = state.permissionMode === "full_access";
 
   return (
-    <section className="controls" aria-label={t(locale, "Chat controls")}>
-      <div className="controls-fields">
-        <div className="field model-field">
-          <label className="field-label" htmlFor={modelId}>
-            {t(locale, "Model")}
-          </label>
-          <span className="select-wrap">
+    <div className="composer-controls" role="group" aria-label={t(locale, "Chat controls")}>
+      <span
+        className={fullAccess ? "picker permission-picker is-warning" : "picker permission-picker"}
+      >
+        {fullAccess ? <AlertTriangleIcon size={13} /> : <ShieldIcon size={13} />}
+        <select
+          className="picker-select"
+          value={state.permissionMode}
+          onChange={(event) => handlePermission(event.target.value as PermissionMode)}
+          aria-label={t(locale, "Permissions")}
+          title={permissionModeDescription(locale, state.permissionMode)}
+        >
+          {PERMISSION_MODES.map((mode) => (
+            <option key={mode} value={mode}>
+              {permissionModeLabel(locale, mode)}
+            </option>
+          ))}
+        </select>
+        <ChevronDownIcon size={12} className="picker-chevron" />
+      </span>
+
+      <span className="model-pickers">
+        <span className="picker model-picker">
+          <select
+            className="picker-select"
+            value={modelValue}
+            onChange={(event) => handleModelChange(event.target.value)}
+            disabled={state.models.length === 0}
+            aria-label={t(locale, "Model")}
+            title={selectedModel ? modelOptionLabel(selectedModel) : t(locale, "Model")}
+          >
+            {state.models.length === 0 ? (
+              <option value={state.model}>
+                {state.modelsLoading
+                  ? t(locale, "Loading the model list…")
+                  : t(locale, "No models yet")}
+              </option>
+            ) : null}
+            {state.models.length > 0 && !selectedModel && state.model ? (
+              <option value={state.model}>{state.model}</option>
+            ) : null}
+            {state.models.map((model) => (
+              <option key={model.id} value={model.id}>
+                {modelOptionLabel(model)}
+              </option>
+            ))}
+          </select>
+          <ChevronDownIcon size={12} className="picker-chevron" />
+        </span>
+
+        {showReasoning ? (
+          <span className="picker reasoning-picker">
             <select
-              id={modelId}
-              className="select"
-              value={modelValue}
-              onChange={(event) => handleModelChange(event.target.value)}
-              disabled={state.models.length === 0}
-              title={selectedModel ? modelOptionLabel(selectedModel) : t(locale, "Model")}
+              className="picker-select"
+              value={reasoningValue}
+              onChange={(event) => post({ type: "setReasoning", level: event.target.value })}
+              aria-label={t(locale, "Reasoning")}
+              title={t(locale, "Reasoning")}
             >
-              {state.models.length === 0 ? (
-                <option value={state.model}>
-                  {state.modelsLoading
-                    ? t(locale, "Loading the model list…")
-                    : t(locale, "No models yet")}
-                </option>
-              ) : null}
-              {state.models.length > 0 && !selectedModel && state.model ? (
-                <option value={state.model}>{state.model}</option>
-              ) : null}
-              {state.models.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {modelOptionLabel(model)}
+              {levels.map((level) => (
+                <option key={level} value={level}>
+                  {reasoningLabel(locale, level)}
                 </option>
               ))}
             </select>
-            <ChevronDownIcon size={13} className="select-chevron" />
+            <ChevronDownIcon size={12} className="picker-chevron" />
           </span>
-        </div>
-
-        {showReasoning ? (
-          <div className="field reasoning-field">
-            <label className="field-label" htmlFor={reasoningId}>
-              {t(locale, "Reasoning")}
-            </label>
-            <span className="select-wrap">
-              <select
-                id={reasoningId}
-                className="select"
-                value={reasoningValue}
-                onChange={(event) => post({ type: "setReasoning", level: event.target.value })}
-                title={t(locale, "Reasoning")}
-              >
-                {levels.map((level) => (
-                  <option key={level} value={level}>
-                    {reasoningLabel(locale, level)}
-                  </option>
-                ))}
-              </select>
-              <ChevronDownIcon size={13} className="select-chevron" />
-            </span>
-          </div>
         ) : null}
+      </span>
+    </div>
+  );
+}
 
-        <div className="field permission-field">
-          <span className="field-label" id={permissionLabelId}>
-            {t(locale, "Permissions")}
-          </span>
-          <div className="segmented" role="group" aria-labelledby={permissionLabelId}>
-            {PERMISSION_MODES.map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                className="segmented-btn"
-                data-mode={mode}
-                aria-pressed={state.permissionMode === mode}
-                title={permissionModeDescription(locale, mode)}
-                onClick={() => handlePermission(mode)}
-              >
-                {permissionModeLabel(locale, mode)}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="controls-meta">
-        <div className={fullAccess ? "permission-hint is-warning" : "permission-hint"}>
-          {fullAccess ? (
-            <AlertTriangleIcon size={13} />
-          ) : (
-            <InfoIcon size={13} />
-          )}
-          <span>{permissionModeDescription(locale, state.permissionMode)}</span>
-        </div>
-        <ContextMeter context={state.context} locale={locale} />
-      </div>
-
-      {state.modelsError ? (
-        <div className="models-error" role="alert">
-          <AlertCircleIcon size={15} />
-          <span className="models-error-text">{state.modelsError}</span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-small"
-            onClick={() => post({ type: "refreshModels" })}
-          >
-            {t(locale, "Reload the model list")}
-          </button>
-        </div>
-      ) : null}
-    </section>
+export function ModelsError({ locale, state, post }: Omit<ControlsProps, "onFullAccessRequest">) {
+  if (!state.modelsError) {
+    return null;
+  }
+  return (
+    <div className="models-error" role="alert">
+      <AlertCircleIcon size={15} />
+      <span className="models-error-text">{state.modelsError}</span>
+      <button
+        type="button"
+        className="btn btn-secondary btn-small"
+        onClick={() => post({ type: "refreshModels" })}
+      >
+        {t(locale, "Reload the model list")}
+      </button>
+    </div>
   );
 }

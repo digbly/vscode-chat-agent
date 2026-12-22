@@ -552,134 +552,113 @@ body[data-location="editor"] {
 /* Controls                                                                  */
 /* ------------------------------------------------------------------------- */
 
-.controls {
-  flex: none;
+.composer-toolbar {
   display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 9px 12px 10px;
-  border-bottom: 1px solid var(--border-subtle);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
-.controls-fields {
+.composer-controls {
+  flex: 1 1 auto;
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 7px 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
   min-width: 0;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.field-label {
-  padding-left: 1px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.045em;
-  line-height: 1.2;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.model-field {
-  flex: 1 1 130px;
-  min-width: 0;
-  max-width: 320px;
-}
-
-.reasoning-field {
-  flex: 0 1 104px;
-  min-width: 86px;
-}
-
-.permission-field {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.segmented {
+.model-pickers {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
   max-width: 100%;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--base-fg) 4%, var(--base-bg));
+  margin-left: auto;
 }
 
-.segmented-btn {
-  appearance: none;
-  border: 0;
-  border-radius: 5px;
-  padding: 6px 7px;
-  background: transparent;
-  color: var(--muted);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background 0.12s ease,
-    color 0.12s ease,
-    box-shadow 0.12s ease;
-}
-
-.segmented-btn:hover:not([aria-pressed="true"]) {
-  background: var(--hover-bg);
-  color: var(--base-fg);
-}
-
-.segmented-btn[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
-}
-
-.segmented-btn[data-mode="full_access"][aria-pressed="true"] {
-  background: color-mix(in srgb, var(--warning) 26%, var(--base-bg));
-  color: var(--base-fg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 55%, transparent);
-}
-
-.controls-meta {
-  display: flex;
+.picker {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
-}
-
-.permission-hint {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 5px;
-  font-size: 11px;
-  line-height: 1.4;
+  max-width: 100%;
+  border-radius: 6px;
   color: var(--muted);
 }
 
-.permission-hint svg {
+.picker:hover {
+  background: var(--hover-bg);
+}
+
+.picker > svg {
   flex: none;
-  margin-top: 1px;
-  color: var(--muted);
+  pointer-events: none;
 }
 
-.permission-hint.is-warning {
+.picker > svg:not(.picker-chevron) {
+  margin-left: 5px;
+}
+
+.picker-select {
+  appearance: none;
+  -webkit-appearance: none;
+  /* Size to the selected option rather than the longest one. */
+  field-sizing: content;
+  min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 19px 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  outline: none;
+}
+
+.picker-select option {
+  background: var(--dropdown-bg);
+  color: var(--dropdown-fg);
+}
+
+.picker-select:focus-visible {
+  box-shadow: 0 0 0 1px var(--focus);
+}
+
+.picker-select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.picker-chevron {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.model-picker {
+  flex: 0 1 auto;
+  color: var(--field-fg);
+}
+
+.reasoning-picker {
+  flex: none;
+}
+
+.permission-picker.is-warning {
   color: var(--warning);
 }
 
-.permission-hint.is-warning svg {
-  color: var(--warning);
+.dock-meta {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
 }
 
 .context-meter {
@@ -2246,7 +2225,7 @@ body[data-location="editor"] {
   gap: 6px;
   padding: 7px 7px 7px 10px;
   border: 1px solid var(--input-border);
-  border-radius: 11px;
+  border-radius: 16px;
   background: var(--field-bg);
   color: var(--field-fg);
   transition:
@@ -2297,11 +2276,11 @@ body[data-location="editor"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  width: 30px;
   height: 30px;
-  padding: 0 10px;
+  padding: 0;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 50%;
   background: var(--accent);
   color: var(--accent-fg);
   font-family: inherit;
@@ -3059,11 +3038,6 @@ body[data-location="editor"] {
     padding-right: 6px;
   }
 
-  .controls {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-
   .transcript {
     padding-left: 10px;
     padding-right: 10px;
@@ -3093,10 +3067,6 @@ body[data-location="editor"] {
   .workspace-name {
     max-width: 110px;
   }
-
-  .permission-hint {
-    font-size: 10.5px;
-  }
 }
 
 @media (min-width: 620px) {
@@ -3108,20 +3078,12 @@ body[data-location="editor"] {
     padding: 6px 12px 6px 16px;
   }
 
-  .controls {
-    padding: 10px 18px 11px;
-  }
-
   .transcript {
     padding: 20px 18px 14px;
   }
 
   .dock {
     padding: 10px 18px 14px;
-  }
-
-  .model-field {
-    max-width: 340px;
   }
 
   .toast-region {
@@ -3150,18 +3112,7 @@ body[data-location="editor"] {
 /* Review hardening: narrow sidebars, long localizations, forced colors      */
 /* ------------------------------------------------------------------------- */
 
-/* Long permission labels (de/fr/ru) must wrap instead of clipping at ~300px. */
-.segmented {
-  flex-wrap: wrap;
-}
-
-.segmented-btn {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 @media (forced-colors: active) {
-  .segmented-btn[aria-pressed="true"],
   .mention-item.is-active,
   .chip,
   .prompt-card,
@@ -3172,7 +3123,6 @@ body[data-location="editor"] {
     border-color: Highlight;
   }
 
-  .segmented-btn:focus-visible,
   .mention-item:focus-visible,
   .btn:focus-visible,
   button:focus-visible,
@@ -3181,10 +3131,5 @@ body[data-location="editor"] {
   [tabindex]:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 1px;
-  }
-
-  .segmented-btn[aria-pressed="true"] {
-    background: Highlight;
-    color: HighlightText;
   }
 }

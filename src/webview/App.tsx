@@ -10,7 +10,8 @@ import type { HostMessage, WebviewMessage } from "../shared/protocol";
 import type { NoticeLevel, UiState } from "../shared/types";
 import { BrandMark } from "./components/BrandMark";
 import { Composer, type ComposerHandle } from "./components/Composer";
-import { Controls } from "./components/Controls";
+import { ContextMeter } from "./components/ContextMeter";
+import { Controls, ModelsError } from "./components/Controls";
 import { FullAccessDialog } from "./components/FullAccessDialog";
 import { HistoryDrawer } from "./components/HistoryDrawer";
 import { ApprovalCard, QuestionCard } from "./components/PendingPrompts";
@@ -157,12 +158,6 @@ export function App({ post, listen }: AppProps) {
             onSettings={() => setSettingsOpen(true)}
             onSignOut={handleSignOut}
           />
-          <Controls
-            locale={locale}
-            state={state}
-            post={post}
-            onFullAccessRequest={() => setFullAccessOpen(true)}
-          />
           <Transcript
             items={items}
             conversationId={conversation?.id ?? "none"}
@@ -194,6 +189,7 @@ export function App({ post, listen }: AppProps) {
                 ) : null}
               </div>
             ) : null}
+            <ModelsError locale={locale} state={state} post={post} />
             <Composer
               ref={composerRef}
               locale={locale}
@@ -202,7 +198,18 @@ export function App({ post, listen }: AppProps) {
               queuedCount={state.queuedCount}
               pendingPrompt={state.pendingPrompt}
               fileCache={fileCache}
+              controls={
+                <Controls
+                  locale={locale}
+                  state={state}
+                  post={post}
+                  onFullAccessRequest={() => setFullAccessOpen(true)}
+                />
+              }
             />
+            <div className="dock-meta">
+              <ContextMeter context={state.context} locale={locale} />
+            </div>
           </div>
         </div>
       ) : (

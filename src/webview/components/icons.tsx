@@ -47,6 +47,14 @@ export function FolderIcon(props: IconProps) {
   );
 }
 
+export function ShieldIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M8 2 3 3.75v3.9c0 3 2.1 5.2 5 6.35 2.9-1.15 5-3.35 5-6.35v-3.9L8 2Z" />
+    </Icon>
+  );
+}
+
 export function PlusIcon(props: IconProps) {
   return (
     <Icon {...props}>

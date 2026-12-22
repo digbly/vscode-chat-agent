@@ -14,6 +14,7 @@ import {
   useState,
   type ChangeEvent,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 
@@ -48,6 +49,8 @@ export interface ComposerProps {
   pendingPrompt: PendingPrompt | null;
   /** `@file` match lists keyed by the query that produced them. */
   fileCache: Record<string, string[]>;
+  /** Pickers shown in the bottom row of the input box, left of Send. */
+  controls: ReactNode;
 }
 
 interface MentionState {
@@ -89,6 +92,7 @@ export function Composer({
   queuedCount,
   pendingPrompt,
   fileCache,
+  controls,
 }: ComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -507,6 +511,10 @@ export function Composer({
             onBlur={() => setFocused(false)}
             spellCheck={false}
           />
+        </div>
+
+        <div className="composer-toolbar">
+          {controls}
           <button
             type="button"
             className={busy ? "send-btn is-stop" : "send-btn"}
@@ -516,7 +524,6 @@ export function Composer({
             aria-label={buttonLabel}
           >
             {busy ? <StopIcon size={14} /> : <SendIcon size={15} />}
-            <span>{buttonLabel}</span>
           </button>
         </div>
       </div>
