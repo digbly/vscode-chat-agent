@@ -361,7 +361,7 @@ describe("runAgent", () => {
     expect(executions).toBe(3);
   });
 
-  it("stops when the answer repeats the same block", async () => {
+  it("stops when the answer repeats the same block and keeps the partial answer in history", async () => {
     const block = "This is a repeated line of output.";
     const gateway = new FakeGateway().push([
       text(`${block}\n`),
@@ -378,7 +378,12 @@ describe("runAgent", () => {
         signal: ctx.signal,
       }),
     );
-    expect(turnEnd(events).reason).toBe("looped");
+    const end = turnEnd(events);
+    expect(end.reason).toBe("looped");
+    expect(end.messages.at(-1)).toEqual({
+      role: "assistant",
+      content: `${block}\n${block}\n${block}\n`,
+    });
   });
 
   it("treats length truncation as truncated and drops unfinished tool calls", async () => {

@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ToolOutcome } from "./types";
@@ -83,6 +83,9 @@ export async function finalizeToolOutput(
     await writeFile(file, cleaned, "utf8");
     spillPath = file;
     note = `${note}Full output saved to ${file}; read it with the read tool.\n`;
+    // Best-effort retention: old spill files are pruned in the background so
+    // the tool-output folder does not grow without bound.
+    void pruneOldSpills(options.spillDir).catch(() => undefined);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     note = `${note}The full output could not be saved to a spill file (${message}).\n`;
@@ -101,4 +104,33 @@ export async function finalizeToolOutput(
  */
 export function resolveSpillDir(storageDir: string): string {
   return path.join(storageDir, SPILL_DIR_NAME);
+}
+
+/** Delete spill files older than `retentionDays`; failures are ignored. */
+export async function pruneOldSpills(
+  spillDir: string,
+  retentionDays = SPILL_RETENTION_DAYS,
+): Promise<void> {
+  let entries: string[];
+  try {
+    entries = await readdir(spillDir);
+  } catch {
+    return;
+  }
+  const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+  await Promise.all(
+    entries
+      .filter((entry) => entry.endsWith(".txt"))
+      .map(async (entry) => {
+        const file = path.join(spillDir, entry);
+        try {
+          const info = await stat(file);
+          if (info.isFile() && info.mtimeMs < cutoff) {
+            await unlink(file);
+          }
+        } catch {
+          // Another process may have removed it already.
+        }
+      }),
+  );
 }

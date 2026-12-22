@@ -8,7 +8,7 @@
  * cannot be used to escape it.
  */
 
-import { realpath } from "node:fs/promises";
+import { lstat, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
 
 import type { PermissionMode } from "../../../shared/types";
@@ -107,14 +107,33 @@ export function resolveUserPath(raw: string, workspaceRoot: string): string {
   return path.resolve(workspaceRoot, expanded);
 }
 
-/** Resolve the real path of `target`, tolerating a target that does not exist yet. */
-async function realPathThroughExistingAncestor(target: string): Promise<string> {
+/**
+ * Resolve the real path of `target`, tolerating a target that does not exist
+ * yet and following symlinks (including dangling ones) on the final path.
+ *
+ * `realpath` alone fails on a dangling symlink and would make the linker look
+ * like an ordinary name inside the workspace; resolving the link target
+ * explicitly keeps a write through a dangling symlink from escaping the
+ * workspace. A symlink loop stops at the depth cap and returns the unresolved
+ * path, which the caller treats as outside when it does not match the root.
+ */
+export async function realPathThroughExistingAncestor(target: string, depth = 0): Promise<string> {
+  if (depth > 20) {
+    return target;
+  }
   let probe = target;
   const suffix: string[] = [];
   for (;;) {
     try {
-      const resolved = await realpath(probe);
-      return suffix.length > 0 ? path.join(resolved, ...suffix.reverse()) : resolved;
+      const info = await lstat(probe);
+      if (info.isSymbolicLink()) {
+        const link = await readlink(probe);
+        const resolved = path.resolve(path.dirname(probe), link);
+        const combined = suffix.length > 0 ? path.join(resolved, ...[...suffix].reverse()) : resolved;
+        return realPathThroughExistingAncestor(combined, depth + 1);
+      }
+      const real = await realpath(probe);
+      return suffix.length > 0 ? path.join(real, ...suffix.reverse()) : real;
     } catch {
       const parent = path.dirname(probe);
       if (parent === probe) {

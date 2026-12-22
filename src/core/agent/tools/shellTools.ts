@@ -12,6 +12,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { stat } from "node:fs/promises";
+import { StringDecoder } from "node:string_decoder";
 
 import type { ApprovalDecision } from "../approval";
 import { approvalReasonFor } from "../approval";
@@ -19,17 +20,21 @@ import type { ToolOutcome, ToolSpec } from "../types";
 import {
   ToolArgumentError,
   ToolPermissionError,
+  isInside as isPathInside,
   optionalBoolean,
   optionalPositiveInt,
   optionalString,
+  realPathThroughExistingAncestor,
   requireString,
 } from "./paths";
 import { toolError } from "./fileTools";
+import { commandInvocation } from "../shell";
 
 export const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
 export const MIN_COMMAND_TIMEOUT_MS = 1_000;
 export const MAX_COMMAND_TIMEOUT_MS = 630_000;
 export const MAX_COMMAND_CHARS = 20_000;
+export const MAX_FOREGROUND_OUTPUT_CHARS = 1_000_000;
 export const MAX_JOB_WAIT_MS = 120_000;
 export const DEFAULT_JOB_WAIT_MS = 60_000;
 export const KILL_GRACE_MS = 2_000;
@@ -38,22 +43,8 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function shellInvocation(command: string): { file: string; args: string[] } {
-  if (process.platform === "win32") {
-    return { file: "cmd.exe", args: ["/d", "/s", "/c", command] };
-  }
-  const candidate = process.env.SHELL ?? "";
-  const shell = /(?:^|\/)(?:ba|da|z|k)?sh$/.test(candidate) ? candidate : "/bin/bash";
-  return { file: shell, args: ["-lc", command] };
-}
-
-function isInside(root: string, candidate: string): boolean {
-  const relative = path.relative(root, candidate);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-}
-
 /** Kill a running child and its process tree. */
-export function killProcessTree(child: ChildProcess, signal: NodeJS.Signals = "SIGTERM"): void {
+function killProcessTree(child: ChildProcess, signal: NodeJS.Signals = "SIGTERM"): void {
   const pid = child.pid;
   if (!pid) {
     try {
@@ -87,7 +78,7 @@ export function killProcessTree(child: ChildProcess, signal: NodeJS.Signals = "S
 }
 
 /** Parse the optional timeout from `timeout_ms` (preferred) or `timeout_seconds`. */
-export function commandTimeoutMs(args: Record<string, unknown>): number {
+function commandTimeoutMs(args: Record<string, unknown>): number {
   const seconds = args.timeout_seconds;
   if (seconds !== undefined && seconds !== null) {
     if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) {
@@ -123,10 +114,16 @@ async function resolveWorkdir(
   if (!info.isDirectory()) {
     throw new ToolArgumentError(`Working directory is not a directory: ${rawWorkdir ?? root}`);
   }
-  if (mode === "workspace_write" && !isInside(root, candidate)) {
-    throw new ToolPermissionError(
-      `The working directory "${rawWorkdir}" is outside the workspace folder. Workspace write mode only runs commands inside it; switch to Full access to work elsewhere.`,
-    );
+  if (mode === "workspace_write") {
+    // Check the real path so a symlink inside the workspace cannot redirect the
+    // command to a directory outside it.
+    const realRoot = await realPathThroughExistingAncestor(root);
+    const realCandidate = await realPathThroughExistingAncestor(candidate);
+    if (!isPathInside(root, candidate) || !isPathInside(realRoot, realCandidate)) {
+      throw new ToolPermissionError(
+        `The working directory "${rawWorkdir}" is outside the workspace folder. Workspace write mode only runs commands inside it; switch to Full access to work elsewhere.`,
+      );
+    }
   }
   return candidate;
 }
@@ -137,6 +134,7 @@ interface ForegroundResult {
   output: string;
   timedOut: boolean;
   aborted: boolean;
+  outputTruncated: boolean;
 }
 
 function runForeground(
@@ -146,8 +144,9 @@ function runForeground(
   signal: AbortSignal,
 ): Promise<ForegroundResult> {
   return new Promise((resolve) => {
-    const { file, args } = shellInvocation(command);
+    const { file, args } = commandInvocation(command);
     let output = "";
+    let outputTruncated = false;
     let timedOut = false;
     let aborted = false;
     let settled = false;
@@ -161,14 +160,40 @@ function runForeground(
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (error) {
-      resolve({ code: null, signal: null, output: `[failed to start: ${describeError(error)}]`, timedOut: false, aborted: false });
+      resolve({
+        code: null,
+        signal: null,
+        output: `[failed to start: ${describeError(error)}]`,
+        timedOut: false,
+        aborted: false,
+        outputTruncated: false,
+      });
       return;
     }
-    const append = (data: Buffer | string) => {
-      output += typeof data === "string" ? data : data.toString("utf8");
+    const append = (chunk: string) => {
+      if (!chunk) {
+        return;
+      }
+      if (output.length >= MAX_FOREGROUND_OUTPUT_CHARS) {
+        outputTruncated = true;
+        return;
+      }
+      const room = MAX_FOREGROUND_OUTPUT_CHARS - output.length;
+      if (chunk.length > room) {
+        output += chunk.slice(0, room);
+        outputTruncated = true;
+        return;
+      }
+      output += chunk;
     };
-    child.stdout?.on("data", append);
-    child.stderr?.on("data", append);
+    const stdoutDecoder = new StringDecoder("utf8");
+    const stderrDecoder = new StringDecoder("utf8");
+    child.stdout?.on("data", (data: Buffer | string) => {
+      append(typeof data === "string" ? data : stdoutDecoder.write(data));
+    });
+    child.stderr?.on("data", (data: Buffer | string) => {
+      append(typeof data === "string" ? data : stderrDecoder.write(data));
+    });
 
     let hardTimer: NodeJS.Timeout | null = null;
     const finish = (code: number | null, exitSignal: NodeJS.Signals | null) => {
@@ -179,7 +204,14 @@ function runForeground(
       clearTimeout(timer);
       clearTimeout(hardTimer ?? undefined);
       signal.removeEventListener("abort", onAbort);
-      resolve({ code, signal: exitSignal, output, timedOut, aborted });
+      const flushed = stdoutDecoder.end() + stderrDecoder.end();
+      if (flushed) {
+        append(flushed);
+      }
+      if (outputTruncated) {
+        output += `\n[output truncated after ${MAX_FOREGROUND_OUTPUT_CHARS} characters; use run_in_background=true for long-running output]`;
+      }
+      resolve({ code, signal: exitSignal, output, timedOut, aborted, outputTruncated });
     };
     const stop = () => {
       killProcessTree(child, "SIGTERM");
@@ -253,6 +285,9 @@ async function requestShellApproval(
   } catch (error) {
     return deniedOutcome(`The command was not approved: ${describeError(error)}`);
   }
+  if (ctx.signal.aborted) {
+    return deniedOutcome("The turn was stopped before the command was approved.");
+  }
   if (decision === "allow_session") {
     ctx.approvals.remember(cleaned, cwd);
     return null;
@@ -264,7 +299,9 @@ async function requestShellApproval(
     return deniedOutcome(
       reason.risky
         ? "The user denied this command because it looks destructive or hard to undo."
-        : "The user denied this command because it reaches outside the workspace folder.",
+        : reason.reason.includes("outside_workspace")
+          ? "The user denied this command because it reaches outside the workspace folder."
+          : "The user denied this command because Digbly cannot verify what it runs.",
     );
   }
   return deniedOutcome("The command was not approved.");
@@ -279,6 +316,9 @@ export async function runBash(args: Record<string, unknown>, ctx: Parameters<Too
     if (!ctx.workspaceRoot) {
       return toolError("No workspace folder is open; bash needs a workspace folder for its working directory.");
     }
+    if (ctx.signal.aborted) {
+      return deniedOutcome("The turn was stopped before this command ran.");
+    }
     const rawWorkdir = optionalString(args, "workdir") ?? optionalString(args, "working_directory");
     const cwd = await resolveWorkdir(rawWorkdir, ctx.workspaceRoot, ctx.mode);
     const background = optionalBoolean(args, "run_in_background") ?? false;
@@ -286,6 +326,9 @@ export async function runBash(args: Record<string, unknown>, ctx: Parameters<Too
     const denied = await requestShellApproval(command, cwd, ctx);
     if (denied) {
       return denied;
+    }
+    if (ctx.signal.aborted) {
+      return deniedOutcome("The turn was stopped before this command ran.");
     }
     if (background) {
       let snapshot;
@@ -408,6 +451,14 @@ export async function runJobOutput(args: Record<string, unknown>, ctx: Parameter
     if (result.timedOut && result.job.status === "running") {
       parts.push(`(still running after waiting ${Math.round(timeoutMs / 1000)}s)`);
     }
+    if (ctx.signal.aborted) {
+      parts.push("The wait was stopped; the job may still be running.");
+      return {
+        ok: false,
+        output: parts.join("\n"),
+        meta: { jobId, nextCursor: result.nextCursor, status: result.job.status, aborted: true },
+      };
+    }
     parts.push(statusLine(result.job));
     return {
       ok: true,
@@ -426,20 +477,27 @@ export async function runJobKill(args: Record<string, unknown>, ctx: Parameters<
   try {
     const jobId = requireString(args, "job_id");
     optionalString(args, "reason");
+    const before = ctx.jobs.get(jobId);
+    if (!before) {
+      return toolError(`No background job with id "${jobId}".`);
+    }
+    if (before.status !== "running") {
+      return { ok: false, output: `Job ${jobId} already finished.`, meta: { jobId, status: before.status } };
+    }
     let snapshot;
     try {
       snapshot = await ctx.jobs.kill(jobId);
     } catch (error) {
       return toolError(describeError(error));
     }
-    if (snapshot.status !== "killed" && snapshot.exitCode !== null && snapshot.exitCode !== 0) {
-      return { ok: false, output: `Job ${jobId} already finished.`, meta: { jobId } };
-    }
-    if (snapshot.endedAt !== undefined && snapshot.exitCode !== null && snapshot.exitCode !== 0) {
-      return { ok: false, output: `Job ${jobId} already finished.`, meta: { jobId } };
+    if (snapshot.status !== "killed") {
+      return { ok: false, output: `Job ${jobId} already finished.`, meta: { jobId, status: snapshot.status } };
     }
     return { ok: true, output: `Stopped job ${jobId}.`, meta: { jobId, status: snapshot.status } };
   } catch (error) {
+    if (error instanceof ToolArgumentError) {
+      return toolError(error.message);
+    }
     return toolError(describeError(error));
   }
 }
@@ -473,7 +531,8 @@ export const SHELL_TOOLS: ToolSpec[] = [
       required: ["command"],
       additionalProperties: false,
     },
-    write: true,
+    // Not a write tool: a successful `bash` call (even `ls`) must not reset the
+    // repeat guard, so repeated identical commands still trip it.
     timeoutMs: 650_000,
     essential: false,
     summary: (args) => String(args.command ?? ""),

@@ -41,14 +41,7 @@ export class ChatPanelManager implements vscode.Disposable {
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly controller: ChatController,
-  ) {
-    this.disposables.push(
-      vscode.workspace.onDidChangeWorkspaceFolders(() => {
-        // Keep the hidden editor panel attached to the same controller; its
-        // state catches up when the user next reveals it.
-      }),
-    );
-  }
+  ) {}
 
   open(): void {
     if (this.panel) {

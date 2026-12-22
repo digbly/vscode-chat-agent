@@ -141,5 +141,8 @@
   "Write file": "寫入檔案",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "可在工作區資料夾內寫入並執行命令；風險或外部命令需要核准。",
   "Your AI coding agent, right inside VS Code.": "您的 AI 程式設計助理，就在 VS Code 中。",
-  "Your answer": "您的回答"
+  "Your answer": "您的回答",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "無法壓縮：較舊的記錄太大，無法在單一請求中摘要。請開始新對話，或在摘要儲存後再試一次壓縮。",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "此命令使用 Digbly 無法檢查的 shell 技巧或內嵌程式碼。執行前請仔細檢視。",
+  "Your Digbly session has expired. Sign in again.": "您的 Digbly 工作階段已過期。請重新登入。"
 }

@@ -141,5 +141,8 @@
   "Write file": "เขียนไฟล์",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "เขียนภายในโฟลเดอร์เวิร์กสเปซและรันคำสั่ง คำสั่งที่เสี่ยงหรืออยู่นอกเวิร์กสเปซต้องได้รับการอนุมัติ",
   "Your AI coding agent, right inside VS Code.": "เอเจนต์เขียนโค้ด AI ของคุณ ใน VS Code",
-  "Your answer": "คำตอบของคุณ"
+  "Your answer": "คำตอบของคุณ",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "ไม่สามารถย่อประวัติได้: ประวัติเก่ามีขนาดใหญ่เกินกว่าจะสรุปได้ในคำขอเดียว เริ่มการสนทนาใหม่ หรือย่ออีกครั้งหลังจากบันทึกสรุปแล้ว",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "คำสั่งนี้ใช้กลเม็ดของเชลล์หรือโค้ดแบบอินไลน์ที่ Digbly ตรวจสอบไม่ได้ โปรดตรวจสอบอย่างละเอียดก่อนเรียกใช้",
+  "Your Digbly session has expired. Sign in again.": "เซสชัน Digbly ของคุณหมดอายุแล้ว โปรดลงชื่อเข้าใช้อีกครั้ง"
 }

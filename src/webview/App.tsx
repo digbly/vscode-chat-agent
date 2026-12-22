@@ -5,11 +5,11 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
-import { t } from "../i18n";
+import { normalizeLocale, t } from "../i18n";
 import type { HostMessage, WebviewMessage } from "../shared/protocol";
 import type { NoticeLevel, UiState } from "../shared/types";
 import { BrandMark } from "./components/BrandMark";
-import { Composer, type ComposerHandle, type FileMatch } from "./components/Composer";
+import { Composer, type ComposerHandle } from "./components/Composer";
 import { Controls } from "./components/Controls";
 import { FullAccessDialog } from "./components/FullAccessDialog";
 import { HistoryDrawer } from "./components/HistoryDrawer";
@@ -34,7 +34,10 @@ export interface AppProps {
 export function App({ post, listen }: AppProps) {
   const [state, dispatch] = useReducer(chatReducer, null as UiState | null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [fileMatches, setFileMatches] = useState<FileMatch | null>(null);
+  // `@file` match cache keyed by query: an older reply cannot overwrite a newer
+  // query, and the popup keeps showing the previous list while a query is in
+  // flight instead of closing on every keystroke.
+  const [fileCache, setFileCache] = useState<Record<string, string[]>>({});
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [fullAccessOpen, setFullAccessOpen] = useState(false);
@@ -55,7 +58,10 @@ export function App({ post, listen }: AppProps) {
     return listen((message) => {
       switch (message.type) {
         case "fileMatches":
-          setFileMatches({ query: message.query, files: message.files });
+          setFileCache((previous) => ({
+            ...(Object.keys(previous).length >= 96 ? {} : previous),
+            [message.query]: message.files,
+          }));
           return;
         case "toast":
           addToast(message.text, message.level);
@@ -68,6 +74,12 @@ export function App({ post, listen }: AppProps) {
 
   const signedIn = state?.auth.signedIn === true;
   const locale = state?.locale ?? "en";
+
+  // Keep the document language in sync with the UI locale for screen readers.
+  useEffect(() => {
+    const normalized = normalizeLocale(locale);
+    document.documentElement.lang = normalized === "zh" ? "zh-Hant" : normalized;
+  }, [locale]);
 
   // Signing out (from any view or a configuration change) closes the drawers
   // that only make sense for a signed-in session.
@@ -105,9 +117,9 @@ export function App({ post, listen }: AppProps) {
     post({ type: "compact" });
   };
 
-  const handleSuggestion = (text: string) => {
+  const handleSuggestion = useCallback((text: string) => {
     composerRef.current?.fill(text);
-  };
+  }, []);
 
   const handleConfirmFullAccess = () => {
     setFullAccessOpen(false);
@@ -189,7 +201,7 @@ export function App({ post, listen }: AppProps) {
               busy={state.busy}
               queuedCount={state.queuedCount}
               pendingPrompt={state.pendingPrompt}
-              fileMatches={fileMatches}
+              fileCache={fileCache}
             />
           </div>
         </div>

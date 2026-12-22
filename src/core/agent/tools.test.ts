@@ -146,6 +146,16 @@ describe("built-in tools", () => {
       expect(await readFile(path.join(outside, "target.txt"), "utf8")).toBe("original");
     });
 
+    it("refuses writes through a dangling symlink that points outside the workspace", async () => {
+      const danglingTarget = path.join(outside, "created-through-link.txt");
+      await symlink(danglingTarget, path.join(root, "dangling.txt"));
+      const result = await call("write", { path: "dangling.txt", content: "hacked" });
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(/outside the workspace/);
+      // The external target must not have been created by the write.
+      await expect(readFile(danglingTarget, "utf8")).rejects.toThrow();
+    });
+
     it("edits unique snippets, replaces all when asked and reports errors", async () => {
       await writeFile(path.join(root, "code.ts"), "const a = 1;\nconst b = 1;\n", "utf8");
       const notUnique = await call("edit", { path: "code.ts", old_string: "= 1", new_string: "= 2" });
@@ -277,6 +287,27 @@ describe("built-in tools", () => {
       expect(killed.output).toContain(`Stopped job ${jobId}`);
       const list = await call("job_list", {});
       expect(list.output).toMatch(new RegExp(`${jobId}\\s+killed`));
+    });
+
+    it("reports job_kill on an already-finished job as a failure", async () => {
+      const started = await call("bash", { command: "echo done", run_in_background: true });
+      const jobId = String((started.meta as { jobId?: string }).jobId);
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const out = await call("job_output", { job_id: jobId, wait: true, timeout_ms: 5_000 });
+        if (!/\[job .* running\]/.test(out.output)) {
+          break;
+        }
+      }
+      const kill = await call("job_kill", { job_id: jobId });
+      expect(kill.ok).toBe(false);
+      expect(kill.output).toContain(`Job ${jobId} already finished.`);
+    });
+
+    it("refuses a workdir that is a symlink escaping the workspace", async () => {
+      await symlink(outside, path.join(root, "escape-dir"));
+      const result = await call("bash", { command: "echo hi", workdir: "escape-dir" });
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(/outside the workspace/);
     });
 
     it("times out a foreground command and reports it", async () => {
@@ -423,10 +454,27 @@ describe("built-in tools", () => {
     });
 
     it("classifies private addresses", () => {
-      for (const address of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.1.1", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1"]) {
+      for (const address of [
+        "127.0.0.1",
+        "10.1.2.3",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.1.1",
+        "::1",
+        "::",
+        "fc00::1",
+        "fe80::1",
+        "ff02::1",
+        "::ffff:127.0.0.1",
+        "::ffff:7f00:1",
+        "::7f00:1",
+        "64:ff9b::7f00:1",
+        "2001:db8::1",
+        "2002:7f00:1::",
+      ]) {
         expect(isPrivateAddress(address), address).toBe(true);
       }
-      for (const address of ["8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"]) {
+      for (const address of ["8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:4700:4700::1111", "2606:4700:4700::6810:84e5"]) {
         expect(isPrivateAddress(address), address).toBe(false);
       }
     });

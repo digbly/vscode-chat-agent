@@ -141,5 +141,8 @@
   "Write file": "Ghi file",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Ghi trong thư mục không gian làm việc và chạy lệnh; lệnh rủi ro hoặc bên ngoài cần phê duyệt.",
   "Your AI coding agent, right inside VS Code.": "Trợ lý lập trình AI của bạn, ngay trong VS Code.",
-  "Your answer": "Câu trả lời của bạn"
+  "Your answer": "Câu trả lời của bạn",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Không thể nén: lịch sử cũ quá lớn để tóm tắt trong một yêu cầu. Hãy bắt đầu cuộc trò chuyện mới hoặc nén lại sau khi bản tóm tắt được lưu.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Lệnh này dùng thủ thuật shell hoặc mã nội tuyến mà Digbly không thể kiểm tra. Hãy xem xét kỹ trước khi chạy.",
+  "Your Digbly session has expired. Sign in again.": "Phiên Digbly của bạn đã hết hạn. Hãy đăng nhập lại."
 }

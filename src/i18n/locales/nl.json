@@ -141,5 +141,8 @@
   "Write file": "Bestand schrijven",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Schrijf binnen de werkruimtemap en voer opdrachten uit; riskante of externe opdrachten hebben goedkeuring nodig.",
   "Your AI coding agent, right inside VS Code.": "Je AI-codeagent, direct in VS Code.",
-  "Your answer": "Je antwoord"
+  "Your answer": "Je antwoord",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Comprimeren mislukt: de oudere geschiedenis is te groot om in één verzoek samen te vatten. Start een nieuw gesprek of comprimeer opnieuw nadat de samenvatting is opgeslagen.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Deze opdracht gebruikt shell-trucs of inline code die Digbly niet kan inspecteren. Controleer het zorgvuldig voordat u het uitvoert.",
+  "Your Digbly session has expired. Sign in again.": "Uw Digbly-sessie is verlopen. Meld u opnieuw aan."
 }

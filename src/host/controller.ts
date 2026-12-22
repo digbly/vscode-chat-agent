@@ -13,6 +13,7 @@ import * as vscode from "vscode";
 
 import { normalizeLocale, SUPPORTED_LANGUAGES, t } from "../i18n";
 import type { HostMessage, WebviewMessage, ApprovalDecision } from "../shared/protocol";
+import { PERMISSION_MODES } from "../shared/types";
 import type {
   AuthState,
   ContextUsage,
@@ -35,10 +36,16 @@ import { AuthService, type TokenStorage } from "../core/auth";
 import { DigblyClient } from "../core/client";
 import { DEFAULT_API_BASE_URL, normalizeApiBaseUrl } from "../core/config";
 import { CompactionError, compactMessages } from "../core/agent/compaction";
-import { resolveContextPolicy, measureContext } from "../core/agent/contextBudget";
+import {
+  fitMessages,
+  measureContext,
+  resolveContextPolicy,
+} from "../core/agent/contextBudget";
 import { EMPTY_ANSWER_NOTICE, runAgent } from "../core/agent/loop";
 import { buildSystemPrompt } from "../core/agent/prompts";
 import { createToolRuntime, visibleToolSchemas } from "../core/agent/toolRuntime";
+import { resolveShell } from "../core/agent/shell";
+import { isInside as isPathInside, realPathThroughExistingAncestor } from "../core/agent/tools/paths";
 import { ApprovalGate } from "../core/agent/approval";
 import { ImageBudget } from "../core/agent/imageBudget";
 import { JobRegistry } from "../core/agent/jobs";
@@ -72,7 +79,6 @@ const MAX_QUERY_RESULTS = 50;
 const IGNORED_DIRS =
   "{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/.next/**,**/coverage/**,**/.cache/**,**/vendor/**,**/__pycache__/**,**/.venv/**,**/target/**}";
 
-const PERMISSION_MODES: PermissionMode[] = ["read_only", "workspace_write", "full_access"];
 const REASONING_ORDER = ["low", "medium", "high"];
 
 interface RawSettings {
@@ -86,9 +92,24 @@ function parsePermissionMode(value: unknown): PermissionMode {
     : "workspace_write";
 }
 
+/** Last matching item, scanning from the end (transcript tails are hot). */
+function findLast<T, U extends T>(
+  items: readonly T[],
+  predicate: (item: T) => item is U,
+): U | undefined;
+function findLast<T>(items: readonly T[], predicate: (item: T) => boolean): T | undefined;
+function findLast<T>(items: readonly T[], predicate: (item: T) => boolean): T | undefined {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (item !== undefined && predicate(item)) {
+      return item;
+    }
+  }
+  return undefined;
+}
+
 export class ChatController implements vscode.Disposable {
   readonly version: string;
-  private readonly extensionUri: vscode.Uri;
   private readonly storageRoot: string;
   private readonly store: ConversationStore;
   private readonly secrets: TokenStorage;
@@ -119,6 +140,13 @@ export class ChatController implements vscode.Disposable {
   private queue: { text: string; attachments: string[] }[] = [];
   private abortController: AbortController | null = null;
   private compactionController: AbortController | null = null;
+  private signInController: AbortController | null = null;
+  private authGeneration = 0;
+  /** True while a conversation switch/delete is loading from disk. */
+  private transitioning = false;
+  /** Conversations deleted mid-turn: a stale unwind must not re-save them. */
+  private readonly deletedConversationIds = new Set<string>();
+  private saveChain: Promise<void> = Promise.resolve();
   private turnToken = 0;
   private readonly jobs = new JobRegistry();
   private readonly approvalGates = new Map<string, ApprovalGate>();
@@ -134,7 +162,6 @@ export class ChatController implements vscode.Disposable {
 
   constructor(private readonly extensionContext: vscode.ExtensionContext) {
     this.version = String(extensionContext.extension.packageJSON?.version ?? "0.1.0");
-    this.extensionUri = extensionContext.extensionUri;
     this.storageRoot = extensionContext.globalStorageUri.fsPath;
     this.store = new ConversationStore(path.join(this.storageRoot, "conversations"));
     this.secrets = {
@@ -185,11 +212,13 @@ export class ChatController implements vscode.Disposable {
           this.user = user;
           this.authState = { signedIn: true, user };
         } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
           this.user = undefined;
-          this.authState = {
-            signedIn: false,
-            error: error instanceof Error ? error.message : String(error),
-          };
+          // A transient outage keeps the stored tokens: the session is still
+          // valid and the model list can be reloaded once the server answers.
+          this.authState = this.auth.isSignedIn()
+            ? { signedIn: true, error: message }
+            : { signedIn: false, error: message };
         }
       }
     } catch (error) {
@@ -204,14 +233,46 @@ export class ChatController implements vscode.Disposable {
     this.broadcastState();
   }
 
+  /** Called by the auth service once a revoked session has been cleared. */
+  private handleSessionLost(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.cancelSignIn();
+    if (this.busy || this.pendingPrompt) {
+      this.abortCurrentTurn();
+    }
+    this.user = undefined;
+    this.authState = {
+      signedIn: false,
+      error: t(this.locale, "Your Digbly session has expired. Sign in again."),
+    };
+    this.models = [];
+    this.modelsError = undefined;
+    this.modelsLoading = false;
+    this.model = "";
+    this.reasoningLevel = "";
+    this.toast(t(this.locale, "Your Digbly session has expired. Sign in again."), "warning");
+    this.broadcastState();
+  }
+
+  /** Abort an in-progress browser sign-in and ignore its late completion. */
+  private cancelSignIn(): void {
+    this.authGeneration += 1;
+    const controller = this.signInController;
+    this.signInController = null;
+    controller?.abort();
+  }
+
   dispose(): void {
     if (this.disposed) {
       return;
     }
     this.disposed = true;
+    this.cancelSignIn();
     this.turnToken += 1;
     this.abortController?.abort();
-    this.resetPending();
+    this.cancelPending();
     void Promise.resolve(this.jobs.killAll()).catch(() => undefined);
     void Promise.resolve(this.jobs.dispose()).catch(() => undefined);
     for (const subscription of this.subscriptions.splice(0)) {
@@ -265,21 +326,22 @@ export class ChatController implements vscode.Disposable {
     return vscode.workspace.getConfiguration("digbly");
   }
 
-  private readSettings(): RawSettings {
+  private readSettings(previous?: UiSettings): RawSettings {
     const config = this.config;
     const rawBase = config.get<string>("apiBaseUrl", DEFAULT_API_BASE_URL);
-    let apiBaseUrl = DEFAULT_API_BASE_URL;
+    let apiBaseUrl = previous?.apiBaseUrl ?? DEFAULT_API_BASE_URL;
     let warning: string | undefined;
     try {
       apiBaseUrl = normalizeApiBaseUrl(rawBase);
     } catch (error) {
       warning = error instanceof Error ? error.message : String(error);
     }
+    const rawClientId = String(config.get<string>("oauthClientId", "digbly-vscode") || "").trim();
     return {
       warning,
       settings: {
         apiBaseUrl,
-        oauthClientId: String(config.get<string>("oauthClientId", "digbly-vscode") || "digbly-vscode").trim(),
+        oauthClientId: rawClientId || previous?.oauthClientId || "digbly-vscode",
         allowPrivateWebFetch: config.get<boolean>("allowPrivateWebFetch", false) === true,
         defaultModel: String(config.get<string>("defaultModel", "") || "").trim(),
         defaultReasoningLevel: String(config.get<string>("defaultReasoningLevel", "") || "").trim(),
@@ -302,6 +364,7 @@ export class ChatController implements vscode.Disposable {
       clientId: settings.oauthClientId,
       storage: this.secrets,
       openExternal: this.openExternal,
+      onSessionLost: () => this.handleSessionLost(),
     });
     const client = new DigblyClient({ apiBaseUrl: settings.apiBaseUrl, auth, clientType: "desktop" });
     return { auth, client };
@@ -319,7 +382,9 @@ export class ChatController implements vscode.Disposable {
       return;
     }
     const previous = this.settings;
-    const raw = this.readSettings();
+    // An invalid URL in settings keeps the previous endpoint (warning shown)
+    // instead of silently reconfiguring the client and signing the user out.
+    const raw = this.readSettings(previous);
     const next = raw.settings;
     this.settings = next;
     this.locale = this.resolveLocale(next.language);
@@ -339,6 +404,7 @@ export class ChatController implements vscode.Disposable {
   }
 
   private async reconfigureServices(settings: UiSettings): Promise<void> {
+    this.cancelSignIn();
     this.abortCurrentTurn();
     try {
       await this.auth.signOut();
@@ -472,21 +538,39 @@ export class ChatController implements vscode.Disposable {
     );
   }
 
-  private async persistConversation(conversation: StoredConversation): Promise<void> {
+  /**
+   * Persist one conversation snapshot through a single write chain so an older
+   * save can never overwrite a newer one (or resurrect a deleted conversation).
+   */
+  private persistConversation(conversation: StoredConversation): Promise<void> {
     conversation.updatedAt = Date.now();
     if (!conversation.messages.length && !conversation.items.length) {
-      return;
+      return Promise.resolve();
     }
-    try {
-      await this.store.save(conversation);
-      this.conversationList = await this.listConversations();
-    } catch (error) {
-      this.toast(
-        t(this.locale, "Could not save the chat history on this machine.") +
-          (error instanceof Error ? ` ${error.message}` : ""),
-        "error",
-      );
-    }
+    const snapshot = JSON.parse(JSON.stringify(conversation)) as StoredConversation;
+    const run = async (): Promise<void> => {
+      if (this.deletedConversationIds.has(snapshot.id)) {
+        return;
+      }
+      try {
+        await this.store.save(snapshot);
+        // Update the in-memory list from the snapshot rather than re-reading
+        // and parsing every transcript on disk after each save.
+        const meta = toMeta(snapshot);
+        this.conversationList = [meta, ...this.conversationList.filter((item) => item.id !== meta.id)].sort(
+          (a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt,
+        );
+      } catch (error) {
+        this.toast(
+          t(this.locale, "Could not save the chat history on this machine.") +
+            (error instanceof Error ? ` ${error.message}` : ""),
+          "error",
+        );
+      }
+    };
+    const next = this.saveChain.then(run, run);
+    this.saveChain = next.catch(() => undefined);
+    return next;
   }
 
   private conversationToUi(conversation: StoredConversation): UiConversation {
@@ -517,11 +601,12 @@ export class ChatController implements vscode.Disposable {
       workspaceRoot: root ?? "",
       vision: model?.vision ?? true,
     });
-    this.contextUsage = measureContext(messages, schemas, policy);
+    // Price the fitted request the agent will actually send, not the raw
+    // history (which can exceed the budget before fitting).
+    this.contextUsage = measureContext(fitMessages(messages, policy), schemas, policy);
   }
 
   private buildState(): UiState {
-    const model = this.models.find((item) => item.id === this.model);
     const conversation = this.conversation;
     return {
       locale: this.locale,
@@ -587,7 +672,14 @@ export class ChatController implements vscode.Disposable {
       this.models = [];
       this.model = "";
       this.reasoningLevel = "";
-      this.modelsError = error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error ? error.message : String(error);
+      this.modelsError = message;
+      if (!this.auth.isSignedIn()) {
+        // Refresh failed because the session was revoked: reflect it in the UI
+        // instead of showing a signed-in shell with an empty model list.
+        this.user = undefined;
+        this.authState = { signedIn: false, error: message };
+      }
     } finally {
       if (requestId === this.modelRequestId) {
         this.modelsLoading = false;
@@ -600,27 +692,52 @@ export class ChatController implements vscode.Disposable {
     if (this.authState.busy || this.authState.signedIn) {
       return;
     }
+    this.cancelSignIn();
+    const controller = new AbortController();
+    const generation = this.authGeneration;
+    this.signInController = controller;
     this.authState = { signedIn: false, busy: true };
     this.broadcastState();
     try {
-      const user = await this.auth.signIn();
+      const user = await this.auth.signIn({ signal: controller.signal });
+      if (generation !== this.authGeneration || controller.signal.aborted || this.disposed) {
+        return;
+      }
       this.user = user;
       this.authState = { signedIn: true, user };
       this.modelsError = undefined;
       this.broadcastState();
       await this.refreshModels();
     } catch (error) {
+      if (generation !== this.authGeneration || controller.signal.aborted || this.disposed) {
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.user = undefined;
-      this.authState = { signedIn: false, error: message };
-      this.broadcastState();
+      if (this.auth.isSignedIn()) {
+        // Tokens were persisted but the profile call failed transiently; keep
+        // the session so a model refresh can recover without another sign-in.
+        this.authState = { signedIn: true, error: message };
+        this.broadcastState();
+        await this.refreshModels();
+      } else {
+        this.authState = { signedIn: false, error: message };
+        this.broadcastState();
+      }
+    } finally {
+      if (this.signInController === controller) {
+        this.signInController = null;
+      }
     }
   }
 
   private async signOut(): Promise<void> {
+    this.cancelSignIn();
     if (this.busy || this.pendingPrompt) {
       this.abortCurrentTurn();
     }
+    this.transitioning = false;
+    this.queue = [];
     try {
       await this.auth.signOut();
     } catch {
@@ -642,8 +759,6 @@ export class ChatController implements vscode.Disposable {
 
   async onWebviewMessage(message: WebviewMessage): Promise<void> {
     switch (message.type) {
-      case "ready":
-        return;
       case "signIn":
         await this.signIn();
         return;
@@ -735,7 +850,7 @@ export class ChatController implements vscode.Disposable {
       );
       return;
     }
-    if (this.busy) {
+    if (this.busy || this.transitioning) {
       this.queue.push({ text: trimmed, attachments: files });
       this.broadcastState();
       return;
@@ -760,41 +875,66 @@ export class ChatController implements vscode.Disposable {
     if (this.conversation?.id === id) {
       return;
     }
+    // Serialize the disk load: prompts sent while it runs are queued for the
+    // newly selected conversation instead of starting on the old one.
+    this.transitioning = true;
     if (this.busy || this.pendingPrompt) {
+      // Drop follow-ups queued for the old conversation; prompts typed while
+      // the new one loads are queued freshly and run once it is active.
       this.abortCurrentTurn();
     }
-    const loaded = await this.store.load(id);
-    if (!loaded) {
-      this.toast(t(this.locale, "That conversation could not be found."), "warning");
-      this.conversationList = await this.listConversations().catch(() => []);
+    try {
+      const loaded = await this.store.load(id);
+      if (!loaded) {
+        this.toast(t(this.locale, "That conversation could not be found."), "warning");
+        this.conversationList = await this.listConversations().catch(() => []);
+        return;
+      }
+      if (this.disposed) {
+        return;
+      }
+      this.conversation = loaded;
+      this.applyConversationSelection(loaded);
+      this.todos = [];
+      this.pendingPrompt = null;
+      this.refreshContext();
+    } finally {
+      this.transitioning = false;
       this.broadcastState();
-      return;
+      this.pumpQueue();
     }
-    this.conversation = loaded;
-    this.applyConversationSelection(loaded);
-    this.todos = [];
-    this.pendingPrompt = null;
-    this.refreshContext();
-    this.broadcastState();
   }
 
   private async deleteConversation(id: string): Promise<void> {
+    this.deletedConversationIds.add(id);
+    this.transitioning = true;
     if (this.conversation?.id === id && (this.busy || this.pendingPrompt)) {
       this.abortCurrentTurn();
     }
-    await this.store.delete(id).catch(() => undefined);
-    this.conversationList = await this.listConversations().catch(() => []);
-    if (this.conversation?.id === id) {
-      const latest = this.conversationList[0];
-      this.conversation = latest ? await this.store.load(latest.id) : null;
-      if (!this.conversation) {
-        this.conversation = createConversation(this.workspaceRoot() ?? undefined);
+    try {
+      // Let already-queued saves finish first; their run() skips ids in the
+      // deleted set, so the file is removed once and never re-created.
+      await this.saveChain;
+      await this.store.delete(id).catch(() => undefined);
+      this.conversationList = await this.listConversations().catch(() => []);
+      if (this.conversation?.id === id) {
+        const remaining = this.conversationList.filter((item) => item.id !== id);
+        this.conversationList = remaining;
+        const latest = remaining[0];
+        this.conversation = latest ? await this.store.load(latest.id) : null;
+        if (!this.conversation) {
+          this.conversation = createConversation(this.workspaceRoot() ?? undefined);
+        }
+        this.applyConversationSelection(this.conversation);
+        this.todos = [];
+        this.pendingPrompt = null;
+        this.refreshContext();
       }
-      this.applyConversationSelection(this.conversation);
-      this.todos = [];
-      this.refreshContext();
+    } finally {
+      this.transitioning = false;
+      this.broadcastState();
+      this.pumpQueue();
     }
-    this.broadcastState();
   }
 
   private async renameConversation(id: string, title: string): Promise<void> {
@@ -912,21 +1052,34 @@ export class ChatController implements vscode.Disposable {
   // File/URL helpers
   // -------------------------------------------------------------------------
 
-  private resolveWorkspacePath(raw: string): string | null {
+  /**
+   * Resolve a workspace-relative/absolute path and require its real path (with
+   * symlinks followed) to stay inside the workspace, so a link inside the folder
+   * cannot open or attach a file elsewhere. `null` when outside or unusable.
+   */
+  private async resolveWorkspacePath(raw: string): Promise<string | null> {
     const root = this.workspaceRoot();
     if (!root) {
       return null;
     }
     const absolute = path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(root, raw);
-    const relative = path.relative(root, absolute);
-    if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    if (!isPathInside(path.resolve(root), absolute)) {
+      return null;
+    }
+    try {
+      const realRoot = await realPathThroughExistingAncestor(root);
+      const realTarget = await realPathThroughExistingAncestor(absolute);
+      if (!isPathInside(realRoot, realTarget)) {
+        return null;
+      }
+    } catch {
       return null;
     }
     return absolute;
   }
 
   private async openFile(rawPath: string, line?: number): Promise<void> {
-    const absolute = this.resolveWorkspacePath(rawPath);
+    const absolute = await this.resolveWorkspacePath(rawPath);
     if (!absolute) {
       this.notifyError(t(this.locale, "The file is outside the workspace folder."));
       return;
@@ -1021,35 +1174,59 @@ export class ChatController implements vscode.Disposable {
       return;
     }
     this.queue = [];
-    this.resetPending();
     this.compactionController?.abort();
-    if (this.abortController) {
-      this.abortController.abort();
-    }
+    // Abort first: the abort listener settles any pending approval/question so
+    // the loop awaiting it can unwind. Settling afterwards would orphan it.
+    this.abortController?.abort();
+    this.cancelPending();
     void Promise.resolve(this.jobs.killAll()).catch(() => undefined);
     this.broadcastState();
   }
 
   /**
    * Abort the running turn and invalidate its UI side effects (conversation
-   * switch, workspace change, sign-out, dispose). The old loop still finishes
-   * persisting its partial history for the conversation it belonged to.
+   * switch, workspace change, sign-out, dispose, session loss). The old loop
+   * still finishes persisting its partial history for the conversation it
+   * belonged to (unless that conversation was deleted).
    */
-  private abortCurrentTurn(): void {
+  private abortCurrentTurn(options: { keepQueue?: boolean } = {}): void {
     this.turnToken += 1;
     this.compactionController?.abort();
     this.compactionController = null;
-    if (this.abortController) {
-      this.abortController.abort();
-      this.abortController = null;
-    }
+    // Clear busy/queue before aborting so the pending-prompt settle broadcast
+    // and the loop unwind see the idle state.
     this.busy = false;
-    this.queue = [];
-    this.resetPending();
+    if (!options.keepQueue) {
+      this.queue = [];
+    }
+    const controller = this.abortController;
+    this.abortController = null;
+    controller?.abort();
+    this.cancelPending();
     void Promise.resolve(this.jobs.killAll()).catch(() => undefined);
   }
 
-  private resetPending(): void {
+  /** Start the next queued prompt when the controller is idle. */
+  private pumpQueue(): void {
+    if (this.transitioning || this.busy || this.pendingPrompt || this.disposed) {
+      return;
+    }
+    if (!this.authState.signedIn || !this.model) {
+      return;
+    }
+    const next = this.queue.shift();
+    if (next) {
+      void this.runTurn(next);
+    }
+  }
+
+  /**
+   * Resolve the active approval/question promise with `value` and clear the
+   * prompt. Clearing alone is never enough: the loop is awaiting this promise.
+   */
+  private settlePending(value: ApprovalDecision | AskUserAnswer, emit: boolean): void {
+    const resolve = this.pendingResolve;
+    const kind = this.pendingKind;
     if (this.pendingTimer) {
       clearTimeout(this.pendingTimer);
       this.pendingTimer = null;
@@ -1062,24 +1239,25 @@ export class ChatController implements vscode.Disposable {
     this.pendingKind = null;
     this.pendingRequestId = null;
     this.pendingPrompt = null;
+    if (emit) {
+      this.broadcast({ type: "pendingPrompt", prompt: null });
+    }
+    if (resolve) {
+      resolve(kind === "approval" ? (value as ApprovalDecision) : (value as AskUserAnswer));
+    }
   }
 
-  private completePending(): void {
-    if (this.pendingTimer) {
-      clearTimeout(this.pendingTimer);
-      this.pendingTimer = null;
+  /** Fail-closed cancel: pending approval becomes deny, question becomes skip. */
+  private cancelPending(): void {
+    if (!this.pendingKind && !this.pendingResolve && !this.pendingPrompt) {
+      return;
     }
-    if (this.pendingAbortCleanup) {
-      this.pendingAbortCleanup();
-      this.pendingAbortCleanup = null;
-    }
-    this.pendingResolve = null;
-    this.pendingKind = null;
-    this.pendingRequestId = null;
-    this.pendingPrompt = null;
+    const value: ApprovalDecision | AskUserAnswer =
+      this.pendingKind === "approval" ? "deny" : { answer: "", skipped: true };
+    this.settlePending(value, true);
   }
 
-  private emitPrompt(prompt: PendingPrompt | null): void {
+  private emitPrompt(prompt: PendingPrompt): void {
     this.pendingPrompt = prompt;
     this.broadcast({ type: "pendingPrompt", prompt });
     this.broadcastState();
@@ -1099,20 +1277,15 @@ export class ChatController implements vscode.Disposable {
       this.pendingKind = kind;
       this.pendingRequestId =
         prompt.kind === "approval" ? prompt.approval.requestId : prompt.question.requestId;
-      this.pendingResolve = (value) => {
-        this.completePending();
-        this.emitPrompt(null);
-        resolve(value);
-      };
+      this.pendingResolve = resolve;
       this.pendingTimer = setTimeout(() => {
-        if (this.pendingResolve) {
-          this.pendingResolve(kind === "approval" ? "deny" : { answer: "", skipped: true });
-        }
+        this.settlePending(
+          kind === "approval" ? "deny" : { answer: "", skipped: true },
+          true,
+        );
       }, timeoutMs);
       const onAbort = () => {
-        if (this.pendingResolve) {
-          this.pendingResolve(kind === "approval" ? "deny" : { answer: "", skipped: true });
-        }
+        this.settlePending(kind === "approval" ? "deny" : { answer: "", skipped: true }, true);
       };
       signal.addEventListener("abort", onAbort, { once: true });
       this.pendingAbortCleanup = () => signal.removeEventListener("abort", onAbort);
@@ -1124,14 +1297,17 @@ export class ChatController implements vscode.Disposable {
     if (this.pendingKind !== "approval" || this.pendingRequestId !== requestId || !this.pendingResolve) {
       return;
     }
-    this.pendingResolve(decision);
+    if (decision !== "allow_once" && decision !== "allow_session" && decision !== "deny") {
+      return;
+    }
+    this.settlePending(decision, true);
   }
 
   private resolveQuestion(requestId: string, answer: string, skipped: boolean): void {
     if (this.pendingKind !== "question" || this.pendingRequestId !== requestId || !this.pendingResolve) {
       return;
     }
-    this.pendingResolve({ answer: typeof answer === "string" ? answer : "", skipped: skipped === true });
+    this.settlePending({ answer: typeof answer === "string" ? answer : "", skipped: skipped === true }, true);
   }
 
   private requestApproval = async (
@@ -1183,11 +1359,10 @@ export class ChatController implements vscode.Disposable {
     if (attachments.length === 0) {
       return text;
     }
-    const root = this.workspaceRoot();
     const blocks: string[] = [];
     let total = 0;
     for (const raw of attachments.slice(0, MAX_ATTACHMENTS)) {
-      const absolute = this.resolveWorkspacePath(raw);
+      const absolute = await this.resolveWorkspacePath(raw);
       if (!absolute) {
         blocks.push(`Attached file ${raw}: outside the workspace folder, skipped.`);
         continue;
@@ -1252,10 +1427,12 @@ export class ChatController implements vscode.Disposable {
   ): void {
     switch (event.type) {
       case "text": {
-        let streaming = [...conversation.items]
-          .reverse()
-          .find((item) => item.kind === "assistant" && item.streaming);
-        if (!streaming || streaming.kind !== "assistant") {
+        let streaming = findLast(
+          conversation.items,
+          (item): item is Extract<TranscriptItem, { kind: "assistant" }> =>
+            item.kind === "assistant" && item.streaming === true,
+        );
+        if (!streaming) {
           streaming = {
             kind: "assistant",
             id: randomUUID(),
@@ -1272,10 +1449,12 @@ export class ChatController implements vscode.Disposable {
         return;
       }
       case "thinking": {
-        let streaming = [...conversation.items]
-          .reverse()
-          .find((item) => item.kind === "assistant" && item.streaming);
-        if (!streaming || streaming.kind !== "assistant") {
+        let streaming = findLast(
+          conversation.items,
+          (item): item is Extract<TranscriptItem, { kind: "assistant" }> =>
+            item.kind === "assistant" && item.streaming === true,
+        );
+        if (!streaming) {
           streaming = {
             kind: "assistant",
             id: randomUUID(),
@@ -1319,10 +1498,12 @@ export class ChatController implements vscode.Disposable {
         return;
       }
       case "tool_progress": {
-        const item = [...conversation.items]
-          .reverse()
-          .find((entry) => entry.kind === "tool" && entry.callId === event.callId);
-        if (item && item.kind === "tool") {
+        const item = findLast(
+          conversation.items,
+          (entry): entry is Extract<TranscriptItem, { kind: "tool" }> =>
+            entry.kind === "tool" && entry.callId === event.callId,
+        );
+        if (item) {
           item.meta = { ...(item.meta ?? {}), progress: event.text };
         }
         if (emit) {
@@ -1331,10 +1512,12 @@ export class ChatController implements vscode.Disposable {
         return;
       }
       case "tool_end": {
-        const item = [...conversation.items]
-          .reverse()
-          .find((entry) => entry.kind === "tool" && entry.callId === event.callId);
-        if (item && item.kind === "tool") {
+        const item = findLast(
+          conversation.items,
+          (entry): entry is Extract<TranscriptItem, { kind: "tool" }> =>
+            entry.kind === "tool" && entry.callId === event.callId,
+        );
+        if (item) {
           item.status = event.denied ? "denied" : event.ok ? "done" : "error";
           item.output = event.output;
           if (event.meta) {
@@ -1420,8 +1603,8 @@ export class ChatController implements vscode.Disposable {
   }
 
   private async runTurn(input: { text: string; attachments: string[] }): Promise<void> {
-    if (this.disposed || this.busy) {
-      if (this.busy) {
+    if (this.disposed || this.busy || this.transitioning) {
+      if (this.busy || this.transitioning) {
         this.queue.push(input);
         this.broadcastState();
       }
@@ -1471,7 +1654,7 @@ export class ChatController implements vscode.Disposable {
     this.broadcastState();
     this.broadcast({ type: "turnStarted" });
 
-    const systemPrompt = buildSystemPrompt({ workspaceRoot: root ?? "", mode });
+    const systemPrompt = buildSystemPrompt({ workspaceRoot: root ?? "", mode, shell: resolveShell() });
     const systemMessage: ModelMessage = { role: "system", content: systemPrompt };
     const requestMessages: ModelMessage[] = [systemMessage, ...conversation.messages];
     const jobs = this.jobs;
@@ -1545,24 +1728,22 @@ export class ChatController implements vscode.Disposable {
         workspaceRoot: root ?? "",
         vision: modelInfo.vision,
       });
-      this.contextUsage = measureContext(
-        [systemMessage, ...conversation.messages],
-        endSchemas,
-        resolveContextPolicy({ windowTokens: modelInfo.contextWindow, outputTokens: modelInfo.maxTokens }),
-      );
-      this.completePending();
+      const endPolicy = resolveContextPolicy({
+        windowTokens: modelInfo.contextWindow,
+        outputTokens: modelInfo.maxTokens,
+      });
+      const endMessages: ModelMessage[] = [systemMessage, ...conversation.messages];
+      this.contextUsage = measureContext(fitMessages(endMessages, endPolicy), endSchemas, endPolicy);
+      this.cancelPending();
       this.busy = false;
       this.abortController = null;
       this.broadcast({ type: "turnEnded", reason: turnEndReason, error: turnDetail });
       this.broadcastState();
-      const next = this.queue.shift();
-      if (next) {
-        this.broadcastState();
-        void this.runTurn(next);
-      }
-    } else {
+      this.pumpQueue();
+    } else if (!this.deletedConversationIds.has(conversation.id)) {
       // The turn was stopped or replaced; keep the persisted partial history
-      // without touching the current UI state.
+      // without touching the current UI state. A conversation deleted mid-turn
+      // stays deleted.
       await this.persistConversation(conversation);
     }
   }
@@ -1677,12 +1858,18 @@ export class ChatController implements vscode.Disposable {
     this.busy = true;
     this.broadcastState();
     try {
+      const modelInfo = this.models.find((item) => item.id === this.model);
+      const policy = resolveContextPolicy({
+        windowTokens: modelInfo?.contextWindow,
+        outputTokens: modelInfo?.maxTokens,
+      });
       const result = await compactMessages({
         gateway,
         model: this.model,
         messages: conversation.messages,
         signal: controller.signal,
         reasoningLevel: this.reasoningLevel || undefined,
+        budgetTokens: policy.budgetTokens,
       });
       if (this.conversation !== conversation) {
         return;
@@ -1710,6 +1897,12 @@ export class ChatController implements vscode.Disposable {
         switch (error.code) {
           case "not_enough_history":
             message = t(this.locale, "There is not enough history to compact yet.");
+            break;
+          case "span_too_large":
+            message = t(
+              this.locale,
+              "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.",
+            );
             break;
           case "summary_too_large":
             message = t(this.locale, "Could not compact: the summary is not shorter than the history it replaces.");
@@ -1741,6 +1934,7 @@ export class ChatController implements vscode.Disposable {
         this.busy = false;
         this.broadcastState();
       }
+      this.pumpQueue();
     }
   }
 

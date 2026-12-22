@@ -24,7 +24,6 @@ import { randomUUID } from "node:crypto";
 import { classifyError, isAbortError } from "../errors";
 import {
   COMPACTION_HEADING,
-  estimateRequestTokens,
   estimateSchemasTokens,
   fitMessages,
   measureContext,
@@ -87,10 +86,6 @@ function cloneMessage(message: ModelMessage): ModelMessage {
     );
   }
   return copy;
-}
-
-function responseText(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }
 
 function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
@@ -238,7 +233,13 @@ export async function* runAgent(options: RunAgentOptions): AsyncGenerator<AgentE
               acc.visible = true;
               yield { type: "text", text: event.text };
               if (isRepeatedTextLoop(acc.text, maxTextRepeats)) {
-                result = acc;
+                // Keep the part already streamed: the UI shows it and the next
+                // turn should see the same history. No tool calls are kept.
+                const partial: ModelMessage = { role: "assistant", content: acc.text };
+                if (acc.reasoning) {
+                  partial.reasoning = acc.reasoning;
+                }
+                conversation.push(partial);
                 yield* endTurn("looped");
                 return;
               }
@@ -598,5 +599,3 @@ export async function* runAgent(options: RunAgentOptions): AsyncGenerator<AgentE
     }
   }
 }
-
-export { estimateRequestTokens };

@@ -141,5 +141,8 @@
   "Write file": "Scrivi file",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Scrivi nella cartella del workspace ed esegui comandi; i comandi rischiosi o esterni richiedono approvazione.",
   "Your AI coding agent, right inside VS Code.": "Il tuo agente di coding AI, direttamente in VS Code.",
-  "Your answer": "La tua risposta"
+  "Your answer": "La tua risposta",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Impossibile compattare: la cronologia precedente è troppo grande per essere riassunta in un'unica richiesta. Avvia una nuova conversazione o riprova la compattazione dopo che il riepilogo è stato salvato.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Questo comando usa trucchi di shell o codice inline che Digbly non può ispezionare. Esaminalo attentamente prima di eseguirlo.",
+  "Your Digbly session has expired. Sign in again.": "La tua sessione Digbly è scaduta. Accedi di nuovo."
 }

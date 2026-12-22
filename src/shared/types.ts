@@ -7,6 +7,13 @@
 
 export type PermissionMode = "read_only" | "workspace_write" | "full_access";
 
+/** Permission modes in picker order; shared by host validation and the UI. */
+export const PERMISSION_MODES: readonly PermissionMode[] = [
+  "read_only",
+  "workspace_write",
+  "full_access",
+];
+
 /** Decision returned by the approval card for a shell command. */
 export type ApprovalDecision = "allow_once" | "allow_session" | "deny";
 

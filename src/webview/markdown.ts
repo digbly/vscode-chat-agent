@@ -32,6 +32,7 @@ const DEFAULT_LABELS: RenderEnvironment = {
 
 /** Only these schemes may become clickable links; everything else stays text. */
 const SAFE_LINK_SCHEME = /^(?:https?:\/\/|mailto:)/;
+const SAFE_IMAGE_SCHEME = /^(?:https?:\/\/|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$)/i;
 const SAFE_LANGUAGE_CLASS = /^[A-Za-z0-9_+#.-]+$/;
 
 /**
@@ -44,15 +45,58 @@ export function isSafeLink(url: string): boolean {
   return SAFE_LINK_SCHEME.test(compact);
 }
 
+/**
+ * Image sources: only inline base64 images render. Remote images are shown as
+ * their alt text so model-authored Markdown cannot beacon out or leak the
+ * user's IP; links still open externally through the host allowlist.
+ */
+export function isSafeImage(url: string): boolean {
+  const compact = url.replace(/[\u0000-\u0020\u007F]+/g, "").toLowerCase();
+  return /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/.test(compact);
+}
+
 const COPY_ICON =
   '<svg class="md-copy-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5V3.2a1.2 1.2 0 0 0-1.2-1.2H3.2A1.2 1.2 0 0 0 2 3.2v6.1a1.2 1.2 0 0 0 1.2 1.2H5"/></svg>';
 
 function createMarkdown(): MarkdownIt {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
   // `validateLink` is an instance method on markdown-it, not a constructor
-  // option; overriding it here also covers autolinks, linkify and images.
-  md.validateLink = isSafeLink;
+  // option; overriding it here also covers autolinks, linkify and images. It
+  // lets image tokens through for `image` rendering decisions below; the
+  // link/image renderers enforce the strict allowlists.
+  md.validateLink = (url: string) => isSafeLink(url) || SAFE_IMAGE_SCHEME.test(url);
   const escape = md.utils.escapeHtml;
+
+  md.renderer.rules.link_open = (tokens, idx, _options, _env, self) => {
+    const token = tokens[idx];
+    if (token) {
+      const href = token.attrGet("href") ?? "";
+      if (!isSafeLink(href)) {
+        // Render as plain text rather than a clickable link.
+        token.attrs = (token.attrs ?? []).filter(([name]) => name !== "href");
+      }
+    }
+    return self.renderToken(tokens, idx, _options);
+  };
+
+  md.renderer.rules.image = (tokens, idx, _options, _env, self) => {
+    const token = tokens[idx];
+    if (!token) {
+      return "";
+    }
+    const src = token.attrGet("src") ?? "";
+    const alt = token.content ?? "";
+    if (!isSafeImage(src)) {
+      return alt ? escape(alt) : "";
+    }
+    const title = token.attrGet("title");
+    token.attrSet("src", src);
+    token.attrSet("alt", alt);
+    if (title) {
+      token.attrSet("title", title);
+    }
+    return self.renderToken(tokens, idx, _options);
+  };
 
   md.renderer.rules.fence = (tokens, idx, _options, env) => {
     const token = tokens[idx];

@@ -8,7 +8,13 @@
  */
 
 import { ApiError, gatewayErrorMessage } from "./errors";
-import { DEFAULT_OAUTH_TIMEOUT_MS, parseTokenPayload, runOAuthSignIn, type StoredTokens } from "./oauth";
+import {
+  DEFAULT_OAUTH_TIMEOUT_MS,
+  OAuthError,
+  parseTokenPayload,
+  runOAuthSignIn,
+  type StoredTokens,
+} from "./oauth";
 import { normalizeApiBaseUrl } from "./config";
 import type { UserInfo } from "../shared/types";
 
@@ -29,9 +35,12 @@ export interface AuthServiceOptions {
   timeoutMs?: number;
   redirectPath?: string;
   now?: () => number;
+  /** Called when the session is revoked and local tokens have been cleared. */
+  onSessionLost?: () => void;
 }
 
 const EXPIRY_MARGIN_MS = 60_000;
+const LOGOUT_TIMEOUT_MS = 5_000;
 
 function decodeJwtExpiry(token: string): number | undefined {
   // The access token is a JWT; reading `exp` avoids treating a non-expiring or
@@ -92,6 +101,8 @@ export class AuthService {
   private clientId: string;
   private tokens: StoredTokens | null = null;
   private refreshPromise: Promise<string | null> | null = null;
+  /** Bumped by sign-out so an in-flight sign-in or refresh cannot resurrect tokens. */
+  private sessionEpoch = 0;
   private readonly storage: TokenStorage;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
@@ -156,6 +167,11 @@ export class AuthService {
     await this.storage.clear().catch(() => undefined);
   }
 
+  private async loseSession(): Promise<void> {
+    await this.clearTokens();
+    this.options.onSessionLost?.();
+  }
+
   /** Return a usable access token, refreshing when expired. `null` = signed out. */
   async getAccessToken(): Promise<string | null> {
     const tokens = this.tokens;
@@ -166,7 +182,7 @@ export class AuthService {
       return tokens.accessToken;
     }
     if (!tokens.refreshToken) {
-      await this.clearTokens();
+      await this.loseSession();
       return null;
     }
     return this.refreshAccessToken();
@@ -186,13 +202,50 @@ export class AuthService {
     if (!tokens?.refreshToken) {
       return null;
     }
-    this.refreshPromise = this.doRefresh(tokens.refreshToken).finally(() => {
+    const epoch = this.sessionEpoch;
+    this.refreshPromise = this.doRefresh(tokens.refreshToken, epoch, true).finally(() => {
       this.refreshPromise = null;
     });
     return this.refreshPromise;
   }
 
-  private async doRefresh(refreshToken: string): Promise<string | null> {
+  /**
+   * Adopt a token pair another VS Code window may have rotated into storage.
+   * Returns the stored pair when it differs from `attemptedRefreshToken` and is
+   * still usable, otherwise `null`.
+   */
+  private async adoptStoredTokens(
+    attemptedRefreshToken: string,
+    epoch: number,
+    allowRetry: boolean,
+  ): Promise<string | null> {
+    if (epoch !== this.sessionEpoch) {
+      return null;
+    }
+    const stored = parseStoredTokens(await this.storage.read().catch(() => undefined));
+    if (!stored || !stored.accessToken) {
+      return null;
+    }
+    if (stored.refreshToken === attemptedRefreshToken) {
+      return null;
+    }
+    // Another window rotated the pair: use its tokens instead of clearing the
+    // shared secret that now holds a valid session.
+    this.tokens = stored;
+    if (!this.isExpired(stored, 0)) {
+      return stored.accessToken;
+    }
+    if (allowRetry && stored.refreshToken) {
+      return this.doRefresh(stored.refreshToken, epoch, false);
+    }
+    return null;
+  }
+
+  private async doRefresh(
+    refreshToken: string,
+    epoch: number,
+    allowAdopt: boolean,
+  ): Promise<string | null> {
     const body = new URLSearchParams({
       grant_type: "refresh_token",
       refresh_token: refreshToken,
@@ -214,8 +267,23 @@ export class AuthService {
     const raw = await response.text();
     if (!response.ok) {
       if (response.status === 400 || response.status === 401 || response.status === 403) {
-        // invalid_grant / invalid_client: the session cannot be recovered.
-        await this.clearTokens();
+        // Another window (or a prior refresh) may already have rotated the
+        // shared pair. Re-read storage before treating the session as lost.
+        const adopted = await this.adoptStoredTokens(refreshToken, epoch, allowAdopt);
+        if (adopted) {
+          return adopted;
+        }
+        if (epoch !== this.sessionEpoch) {
+          return null;
+        }
+        const current = parseStoredTokens(await this.storage.read().catch(() => undefined));
+        // Only clear the shared secret when it still holds the refresh token
+        // that just failed; otherwise another window's valid session stays.
+        if (!current || !current.refreshToken || current.refreshToken === refreshToken) {
+          await this.loseSession();
+        } else {
+          this.tokens = current;
+        }
         return null;
       }
       throw gatewayErrorMessage(response.status, raw);
@@ -229,6 +297,9 @@ export class AuthService {
     const next = parseTokenPayload(payload, this.now());
     if (!next.refreshToken) {
       next.refreshToken = refreshToken;
+    }
+    if (epoch !== this.sessionEpoch) {
+      return null;
     }
     await this.persist(next);
     return next.accessToken;
@@ -250,8 +321,14 @@ export class AuthService {
     return this.refreshAccessToken();
   }
 
-  /** Run interactive browser sign-in and return the signed-in profile. */
-  async signIn(): Promise<UserInfo> {
+  /**
+   * Run interactive browser sign-in and return the signed-in profile. `signal`
+   * cancels the loopback wait and the token exchange; sign-out also bumps the
+   * session epoch so a late completion cannot persist tokens.
+   */
+  async signIn(options: { signal?: AbortSignal } = {}): Promise<UserInfo> {
+    const signal = options.signal;
+    const epoch = this.sessionEpoch;
     const tokens = await runOAuthSignIn({
       apiBaseUrl: this.apiBaseUrl,
       clientId: this.clientId,
@@ -259,13 +336,31 @@ export class AuthService {
       timeoutMs: this.options.timeoutMs ?? DEFAULT_OAUTH_TIMEOUT_MS,
       redirectPath: this.options.redirectPath,
       fetchImpl: this.fetchImpl,
+      signal,
     });
+    if (signal?.aborted || epoch !== this.sessionEpoch) {
+      throw new OAuthError("Sign-in was cancelled.", "cancelled");
+    }
     await this.persist(tokens);
+    if (signal?.aborted || epoch !== this.sessionEpoch) {
+      await this.clearTokens();
+      throw new OAuthError("Sign-in was cancelled.", "cancelled");
+    }
     try {
       return await this.getUser();
     } catch (error) {
-      // A token that cannot read the profile cannot drive the chat.
-      await this.clearTokens();
+      if (signal?.aborted || epoch !== this.sessionEpoch) {
+        await this.clearTokens();
+        throw new OAuthError("Sign-in was cancelled.", "cancelled");
+      }
+      // A revoked/expired token (or a 401 that already cleared tokens) cannot
+      // drive the chat. A transient network failure keeps the fresh tokens so
+      // the next refresh, window reload or model reload can recover.
+      const unauthorized = error instanceof ApiError && (error.status === 401 || error.status === 403);
+      if (unauthorized || !this.tokens) {
+        await this.clearTokens();
+        throw error;
+      }
       throw error;
     }
   }
@@ -324,23 +419,33 @@ export class AuthService {
     }
   }
 
-  /** Revoke the refresh token server-side (best effort) and clear local state. */
+  /**
+   * Clear local state immediately, then revoke the refresh token server-side
+   * (best effort, bounded so an unreachable server cannot block sign-out).
+   */
   async signOut(): Promise<void> {
+    this.sessionEpoch += 1;
     const tokens = this.tokens;
+    await this.clearTokens();
+    if (!tokens?.refreshToken) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS);
+    timer.unref?.();
     try {
-      if (tokens?.refreshToken) {
-        await this.fetchImpl(`${this.apiBaseUrl}/auth/logout`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            ...(tokens.accessToken ? { Authorization: `Bearer ${tokens.accessToken}` } : {}),
-          },
-          body: JSON.stringify({ refresh_token: tokens.refreshToken }),
-        }).catch(() => undefined);
-      }
+      await this.fetchImpl(`${this.apiBaseUrl}/auth/logout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          ...(tokens.accessToken ? { Authorization: `Bearer ${tokens.accessToken}` } : {}),
+        },
+        body: JSON.stringify({ refresh_token: tokens.refreshToken }),
+        signal: controller.signal,
+      }).catch(() => undefined);
     } finally {
-      await this.clearTokens();
+      clearTimeout(timer);
     }
   }
 

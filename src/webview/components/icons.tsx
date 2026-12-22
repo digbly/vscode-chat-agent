@@ -236,15 +236,6 @@ export function QueueIcon(props: IconProps) {
   );
 }
 
-export function SparklesIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="M7 2.4 8.1 5.4 11.1 6.5 8.1 7.6 7 10.6 5.9 7.6 2.9 6.5 5.9 5.4 7 2.4Z" />
-      <path d="M11.75 9.4 12.45 11.05 14.1 11.75 12.45 12.45 11.75 14.1 11.05 12.45 9.4 11.75 11.05 11.05 11.75 9.4Z" />
-    </Icon>
-  );
-}
-
 export function BookIcon(props: IconProps) {
   return (
     <Icon {...props}>

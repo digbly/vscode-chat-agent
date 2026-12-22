@@ -8,15 +8,14 @@
  * exact literal replacements.
  */
 
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { ImageBudgetError } from "../imageBudget";
+import { ImageBudgetError, MAX_IMAGE_BYTES } from "../imageBudget";
 import type { ToolOutcome, ToolSpec } from "../types";
 import {
   ToolArgumentError,
   ToolPermissionError,
-  displayPath,
   optionalBoolean,
   optionalPositiveInt,
   optionalString,
@@ -31,7 +30,7 @@ export const READ_WINDOW_BYTES = 50_000;
 export const MAX_WRITE_BYTES = 1_000_000;
 export const MAX_EDIT_BYTES = MAX_READ_BYTES;
 
-export const MAX_IMAGE_BYTES = 5_000_000;
+export { MAX_IMAGE_BYTES };
 const IMAGE_DETAILS = new Set(["low", "high"]);
 
 export function toolError(message: string): ToolOutcome {
@@ -103,17 +102,23 @@ export async function runRead(args: Record<string, unknown>, ctx: Parameters<Too
     if (!info.isFile()) {
       return toolError(`Not a file: ${resolved.display}`);
     }
-    const raw = await readFile(resolved.absolute);
+    // Read at most MAX_READ_BYTES from the handle instead of slurping a huge
+    // file into memory before truncating it.
+    const handle = await open(resolved.absolute, "r");
+    let raw: Buffer;
+    try {
+      const buffer = Buffer.alloc(MAX_READ_BYTES);
+      const { bytesRead } = await handle.read(buffer, 0, MAX_READ_BYTES, 0);
+      raw = buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
     const probe = raw.subarray(0, 8192);
     if (probe.includes(0)) {
       return toolError(`The file ${resolved.display} is binary; only text files can be read.`);
     }
-    let truncatedBytes = false;
-    let bytes = raw;
-    if (raw.length > MAX_READ_BYTES) {
-      bytes = raw.subarray(0, MAX_READ_BYTES);
-      truncatedBytes = true;
-    }
+    const truncatedBytes = info.size > MAX_READ_BYTES;
+    const bytes = raw;
     const text = bytes.toString("utf8");
     const lines = text.split(/\r\n|\n|\r/);
     // A trailing newline yields an extra empty element that is not a line.
@@ -127,10 +132,11 @@ export async function runRead(args: Record<string, unknown>, ctx: Parameters<Too
     if (start > total) {
       return toolError(`start_line ${start} is past the end of the file (${total} lines).`);
     }
-    const stop = Math.min(end ?? start + READ_MAX_LINES - 1, total);
-    if (stop < start) {
+    if (end !== undefined && end < start) {
       return toolError("end_line must be greater than or equal to start_line.");
     }
+    // An explicit end_line must not bypass the per-call line cap.
+    const stop = Math.min(end ?? start + READ_MAX_LINES - 1, start + READ_MAX_LINES - 1, total);
     const page = renderReadPage(lines, start, stop);
     let header = `[${resolved.display}] lines ${start}-${page.endLine} of ${total}`;
     if (truncatedBytes) {
@@ -275,7 +281,17 @@ export async function runEdit(args: Record<string, unknown>, ctx: Parameters<Too
       return toolError(`File is ${info.size} bytes; edit supports files up to ${MAX_EDIT_BYTES} bytes.`);
     }
     const original = await readFile(resolved.absolute, "utf8");
-    const occurrences = original.split(oldString).length - 1;
+    // `read` displays CRLF files with bare `\n`, so a model copying text from
+    // it sends `\n`-normalized strings. Retry with the file's line endings
+    // when the exact match fails, preserving CRLF on disk.
+    let matchOld = oldString;
+    let matchNew = newString;
+    let occurrences = original.split(matchOld).length - 1;
+    if (occurrences === 0 && original.includes("\r\n") && !oldString.includes("\r\n")) {
+      matchOld = oldString.replace(/\r?\n/g, "\r\n");
+      matchNew = newString.replace(/\r?\n/g, "\r\n");
+      occurrences = original.split(matchOld).length - 1;
+    }
     if (occurrences === 0) {
       return toolError(`old_string was not found in ${resolved.display}. Read the file again and match the text exactly.`);
     }
@@ -284,7 +300,9 @@ export async function runEdit(args: Record<string, unknown>, ctx: Parameters<Too
         `old_string matches ${occurrences} times in ${resolved.display}. Include more surrounding context or set replace_all to true.`,
       );
     }
-    const updated = replaceAll ? original.split(oldString).join(newString) : original.replace(oldString, () => newString);
+    const updated = replaceAll
+      ? original.split(matchOld).join(matchNew)
+      : original.replace(matchOld, () => matchNew);
     const bytes = Buffer.byteLength(updated, "utf8");
     if (bytes > MAX_WRITE_BYTES) {
       return toolError(`The edited file would be ${bytes} bytes; the limit is ${MAX_WRITE_BYTES} bytes.`);
@@ -386,4 +404,3 @@ export const FILE_TOOLS: ToolSpec[] = [
   },
 ];
 
-export { displayPath };

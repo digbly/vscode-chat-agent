@@ -141,5 +141,8 @@
   "Write file": "ファイルを書き込み",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "ワークスペース フォルダー内に書き込み、コマンドを実行します。危険なコマンドや外部のコマンドには承認が必要です。",
   "Your AI coding agent, right inside VS Code.": "VS Code の中で使える AI コーディング エージェント。",
-  "Your answer": "回答"
+  "Your answer": "回答",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "圧縮できませんでした: 古い履歴が大きすぎて 1 回のリクエストで要約できません。新しい会話を開始するか、要約が保存されてからもう一度圧縮してください。",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "このコマンドは Digbly が検査できないシェルのトリックやインライン コードを使用しています。実行する前に慎重に確認してください。",
+  "Your Digbly session has expired. Sign in again.": "Digbly のセッションの有効期限が切れました。もう一度サインインしてください。"
 }

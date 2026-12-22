@@ -9,6 +9,8 @@
 
 import type { PermissionMode } from "../../shared/types";
 
+import { resolveShell } from "./shell";
+
 export interface SystemPromptInput {
   workspaceRoot: string;
   mode: PermissionMode;
@@ -60,11 +62,7 @@ function platformLabel(platform: NodeJS.Platform): string {
   }
 }
 
-function defaultShell(platform: NodeJS.Platform): string {
-  return platform === "win32" ? "cmd.exe" : "/bin/bash";
-}
-
-function environmentBlock(input: Required<Pick<SystemPromptInput, "workspaceRoot" | "mode" | "platform" | "shell" | "date">>): string {
+function environmentBlock(input: Required<Pick<SystemPromptInput, "workspaceRoot" | "platform" | "shell" | "date">>): string {
   const sep = input.platform === "win32" ? "\\" : "/";
   const lines = [
     "## Environment",
@@ -86,14 +84,13 @@ function environmentBlock(input: Required<Pick<SystemPromptInput, "workspaceRoot
 /** Build the full system prompt for one turn. */
 export function buildSystemPrompt(input: SystemPromptInput): string {
   const platform = input.platform ?? process.platform;
-  const shell = input.shell ?? defaultShell(platform);
+  const shell = input.shell ?? resolveShell(platform);
   const date = input.date ?? new Date();
   return [
     IDENTITY,
     MODE_RULES[input.mode],
     environmentBlock({
       workspaceRoot: input.workspaceRoot,
-      mode: input.mode,
       platform,
       shell,
       date,

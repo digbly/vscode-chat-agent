@@ -75,6 +75,23 @@ export interface ToolAvailability {
  * Tool schemas a turn would advertise, without building a full runtime. Used by
  * the context meter to price the tool definitions on the next request.
  */
+function specAvailable(spec: ToolSpec, availability: ToolAvailability, probe: ToolContext): boolean {
+  if (availability.mode === "read_only" && !spec.readOnly) {
+    return false;
+  }
+  if (spec.needsWorkspace !== false && !availability.workspaceRoot) {
+    return false;
+  }
+  if (spec.available) {
+    try {
+      return spec.available(probe);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function visibleToolSchemas(specs: readonly ToolSpec[], availability: ToolAvailability): ToolSchema[] {
   const probe = {
     mode: availability.mode,
@@ -82,22 +99,7 @@ export function visibleToolSchemas(specs: readonly ToolSpec[], availability: Too
     vision: availability.vision,
   } as unknown as ToolContext;
   return specs
-    .filter((spec) => {
-      if (availability.mode === "read_only" && !spec.readOnly) {
-        return false;
-      }
-      if (spec.needsWorkspace !== false && !availability.workspaceRoot) {
-        return false;
-      }
-      if (spec.available) {
-        try {
-          return spec.available(probe);
-        } catch {
-          return false;
-        }
-      }
-      return true;
-    })
+    .filter((spec) => specAvailable(spec, availability, probe))
     .map((spec) => ({
       type: "function" as const,
       function: { name: spec.name, description: spec.description, parameters: spec.parameters },
@@ -112,24 +114,12 @@ export function createToolRuntime(options: ToolRuntimeOptions): AgentRuntime {
     specs.set(spec.name, spec);
   }
 
-  const isVisible = (spec: ToolSpec): boolean => {
-    if (ctx.mode === "read_only" && !spec.readOnly) {
-      return false;
-    }
-    if (spec.needsWorkspace !== false && !ctx.workspaceRoot) {
-      return false;
-    }
-    if (spec.available) {
-      try {
-        if (!spec.available(ctx)) {
-          return false;
-        }
-      } catch {
-        return false;
-      }
-    }
-    return true;
+  const availability: ToolAvailability = {
+    mode: ctx.mode,
+    workspaceRoot: ctx.workspaceRoot,
+    vision: ctx.vision,
   };
+  const isVisible = (spec: ToolSpec): boolean => specAvailable(spec, availability, ctx);
 
   const visibleSpecs = (): ToolSpec[] => options.specs.filter(isVisible);
 
@@ -201,6 +191,9 @@ export function createToolRuntime(options: ToolRuntimeOptions): AgentRuntime {
       const abortPromise = new Promise<never>((_, reject) => {
         rejectAbort = reject;
       });
+      // The early-abort path returns before `Promise.race` attaches, so mark
+      // the rejection handled up front; the race still observes it.
+      void abortPromise.catch(() => undefined);
       const onCallAbort = () => {
         rejectAbort?.(new Error("aborted"));
       };
@@ -228,10 +221,25 @@ export function createToolRuntime(options: ToolRuntimeOptions): AgentRuntime {
         },
       };
       let outcome: ToolOutcome;
-      try {
-        const work = Promise.resolve().then(() =>
-          spec.execute(parsed.value, callCtx),
+      if (callController.signal.aborted) {
+        if (timeoutTimer) {
+          clearTimeout(timeoutTimer);
+        }
+        ctx.signal.removeEventListener("abort", onTurnAbort);
+        callController.signal.removeEventListener("abort", onCallAbort);
+        return errorOutcome(
+          timedOut ? `Tool "${name}" timed out after ${timeoutMs} ms.` : "The tool call was stopped.",
         );
+      }
+      try {
+        const work = Promise.resolve().then(() => {
+          // Check again right before the tool starts: an abort that landed
+          // between scheduling and this microtask must not run side effects.
+          if (callCtx.signal.aborted) {
+            return errorOutcome("The tool call was stopped.");
+          }
+          return spec.execute(parsed.value, callCtx);
+        });
         // Prevent an unhandled rejection if the race below settles first.
         work.catch(() => undefined);
         outcome = await Promise.race([work, abortPromise]);
@@ -273,4 +281,3 @@ export function createToolRuntime(options: ToolRuntimeOptions): AgentRuntime {
   };
 }
 
-export { summarize };

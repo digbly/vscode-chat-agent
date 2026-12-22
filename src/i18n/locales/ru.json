@@ -141,5 +141,8 @@
   "Write file": "Запись файла",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Запись внутри папки рабочей области и выполнение команд; рискованные или внешние команды требуют подтверждения.",
   "Your AI coding agent, right inside VS Code.": "Ваш ИИ-агент для программирования прямо в VS Code.",
-  "Your answer": "Ваш ответ"
+  "Your answer": "Ваш ответ",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Не удалось сжать: более ранняя история слишком велика для суммирования одним запросом. Начните новый диалог или повторите сжатие после сохранения сводки.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Эта команда использует трюки оболочки или встроенный код, которые Digbly не может проверить. Внимательно просмотрите её перед запуском.",
+  "Your Digbly session has expired. Sign in again.": "Срок действия сеанса Digbly истёк. Войдите снова."
 }

@@ -171,17 +171,6 @@ export function measureContext(
   return { usedTokens, windowTokens, percent };
 }
 
-/** Whether an error message looks like a provider context-length rejection. */
-export function isContextOverflowMessage(message: string, status?: number): boolean {
-  const overflowStatus = status === 400 || status === 413 || status === 422;
-  if (status !== undefined && !overflowStatus) {
-    return false;
-  }
-  return /context[\s_-]?(length|window|limit)|maximum context|too many tokens|prompt is too long|input is too long|reduce the length|token limit|context_length_exceeded|max_tokens/i.test(
-    message,
-  );
-}
-
 export interface FitMessagesOptions {
   /** Leading message prefixes pinned by the fitter (compaction checkpoint). */
   pinnedPrefixes?: readonly string[];
@@ -259,14 +248,46 @@ function stubText(text: string, head: number, tail: number): string {
   return `${text.slice(0, head)}\n${marker}\n${text.slice(-tail)}`;
 }
 
-const DROPPED_NOTE_PATTERN = /^\[\d+ earlier messages were removed to stay inside the model's context window\.\]$/;
+const DROPPED_NOTE_ANYWHERE = /^\[(\d+) earlier messages were removed to stay inside the model's context window\.\]$/;
 
-function isRemovalNote(group: readonly ModelMessage[]): boolean {
-  if (group.length !== 1 || group[0]?.role !== "user") {
-    return false;
+/** Remove prior removal notes and return their accumulated message count. */
+function stripRemovalNotes(messages: readonly ModelMessage[]): { messages: ModelMessage[]; previousDropped: number } {
+  const kept: ModelMessage[] = [];
+  let previousDropped = 0;
+  for (const message of messages) {
+    if (message.role === "user" && typeof message.content === "string") {
+      const match = DROPPED_NOTE_ANYWHERE.exec(message.content);
+      if (match) {
+        previousDropped += Number.parseInt(match[1] ?? "0", 10) || 0;
+        continue;
+      }
+    }
+    kept.push(message);
   }
-  const content = group[0].content;
-  return typeof content === "string" && DROPPED_NOTE_PATTERN.test(content);
+  return { messages: kept, previousDropped };
+}
+
+/** Insert (or replace) the single removal note after the leading system block. */
+function withRemovalNote(messages: ModelMessage[], count: number): ModelMessage[] {
+  if (count <= 0) {
+    return messages;
+  }
+  const note: ModelMessage = {
+    role: "user",
+    content: DROPPED_NOTE.replace("{{count}}", String(count)),
+  };
+  const output = messages.filter((message) => {
+    if (message.role === "user" && typeof message.content === "string") {
+      return !DROPPED_NOTE_ANYWHERE.test(message.content);
+    }
+    return true;
+  });
+  let index = 0;
+  while (index < output.length && output[index]?.role === "system") {
+    index += 1;
+  }
+  output.splice(index, 0, note);
+  return output;
 }
 
 function pinCheckpoint(
@@ -278,13 +299,7 @@ function pinCheckpoint(
   if (prefixes.length === 0 || pinned >= groups.length - 1) {
     return pinned;
   }
-  let index = pinned;
-  while (index < groups.length - 1 && isRemovalNote(groups[index] ?? [])) {
-    index += 1;
-  }
-  if (index >= groups.length - 1) {
-    return pinned;
-  }
+  const index = pinned;
   const group = groups[index];
   if (!group || group.length !== 1) {
     return pinned;
@@ -316,10 +331,11 @@ export function fitMessages(
   options: FitMessagesOptions = {},
 ): ModelMessage[] {
   const budget = Math.max(1, policy.budgetTokens);
-  const groups = groupMessages(cloneMessages(messages));
+  const { messages: baseMessages, previousDropped } = stripRemovalNotes(messages);
+  const groups = groupMessages(cloneMessages(baseMessages));
   const aggressive = options.aggressive === true;
   if (!aggressive && groupTokens(groups) <= budget) {
-    return flatten(groups);
+    return withRemovalNote(flatten(groups), previousDropped);
   }
   const prefixList = options.pinnedPrefixes ?? [];
   let pinned = pinnedGroups(groups);
@@ -341,30 +357,24 @@ export function fitMessages(
     }
   }
   if (groupTokens(groups) <= budget) {
-    return flatten(groups);
+    return withRemovalNote(flatten(groups), previousDropped);
   }
-  let dropped = 0;
+  let dropped = previousDropped;
+  let newlyDropped = 0;
   let start = pinned;
-  const noteTokens = estimateTextTokens(DROPPED_NOTE.replace("{{count}}", String(messages.length)));
+  const noteTokens = estimateTextTokens(DROPPED_NOTE.replace("{{count}}", String(baseMessages.length)));
   while (groups.length - start > 1) {
+    // A single removal note is inserted after the system block; reserve room
+    // for it once any message (old note included) is gone.
     const allowance = budget - (dropped > 0 ? noteTokens : 0);
     if (groupTokens(groups) <= allowance) {
       break;
     }
     const removed = groups.splice(start, 1)[0];
+    newlyDropped += removed?.length ?? 0;
     dropped += removed?.length ?? 0;
   }
-  const trimmed = flatten(groups);
-  if (dropped > 0) {
-    const note: ModelMessage = {
-      role: "user",
-      content: DROPPED_NOTE.replace("{{count}}", String(dropped)),
-    };
-    let index = 0;
-    while (index < trimmed.length && trimmed[index]?.role === "system") {
-      index += 1;
-    }
-    trimmed.splice(index, 0, note);
-  }
-  return trimmed;
+  // Keep exactly one note with the accumulated count so repeated trims do not
+  // pile pinned notes into the cache-stable prefix.
+  return withRemovalNote(flatten(groups), newlyDropped > 0 || previousDropped > 0 ? dropped : 0);
 }

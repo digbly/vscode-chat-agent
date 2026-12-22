@@ -199,4 +199,85 @@ describe("loopback sign-in flow", () => {
     });
     expect(tokens).toEqual({ accessToken: "a", refreshToken: undefined, tokenType: "bearer", expiresAt: undefined });
   });
+
+  it("rejects a tampered error redirect with invalid_state before showing success", async () => {
+    let status = 0;
+    let page = "";
+    await expect(
+      runOAuthSignIn({
+        apiBaseUrl: baseUrl,
+        clientId: "digbly-vscode",
+        timeoutMs: 5_000,
+        openExternal: async (authorizeUrl: string) => {
+          const parsed = new URL(authorizeUrl);
+          const target = new URL(parsed.searchParams.get("redirect_uri")!);
+          target.searchParams.set("error", "access_denied");
+          target.searchParams.set("error_description", "Should not be trusted");
+          target.searchParams.set("state", "tampered");
+          const response = await fetch(target.toString());
+          status = response.status;
+          page = await response.text();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        },
+      }),
+    ).rejects.toMatchObject({ code: "invalid_state" });
+    expect(status).toBe(400);
+    expect(page).not.toContain("Sign-in complete");
+    expect(page).not.toContain("Should not be trusted");
+    expect(page).toContain("Sign-in could not be completed");
+  });
+
+  it("shows a neutral error page for a validated access_denied redirect", async () => {
+    let status = 0;
+    let page = "";
+    await expect(
+      runOAuthSignIn({
+        apiBaseUrl: baseUrl,
+        clientId: "digbly-vscode",
+        timeoutMs: 5_000,
+        openExternal: async (authorizeUrl: string) => {
+          const parsed = new URL(authorizeUrl);
+          const target = new URL(parsed.searchParams.get("redirect_uri")!);
+          target.searchParams.set("error", "access_denied");
+          target.searchParams.set("state", parsed.searchParams.get("state")!);
+          const response = await fetch(target.toString());
+          status = response.status;
+          page = await response.text();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        },
+      }),
+    ).rejects.toMatchObject({ code: "access_denied" });
+    expect(status).toBe(400);
+    expect(page).not.toContain("Sign-in complete");
+    expect(page).toContain("Sign-in was not completed");
+  });
+
+  it("prefers the OAuth error_description over raw JSON for token exchange failures", async () => {
+    tokenResponses = [
+      { status: 400, body: JSON.stringify({ error: "invalid_grant", error_description: "The sign-in code is invalid or expired." }) },
+    ];
+    await expect(
+      exchangeAuthorizationCode({
+        apiBaseUrl: baseUrl,
+        clientId: "digbly-vscode",
+        code: "stale",
+        codeVerifier: "v",
+        redirectUri: "http://127.0.0.1:9/callback",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_grant", message: "The sign-in code is invalid or expired." });
+  });
+
+  it("cancels an in-progress sign-in through the abort signal", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      runOAuthSignIn({
+        apiBaseUrl: baseUrl,
+        clientId: "digbly-vscode",
+        openExternal: async () => undefined,
+        signal: controller.signal,
+        timeoutMs: 5_000,
+      }),
+    ).rejects.toMatchObject({ code: "cancelled" });
+  });
 });

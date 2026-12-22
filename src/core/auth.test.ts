@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { AuthService, parseUser, type StoredTokens, type TokenStorage } from "./auth";
+import { AuthService, parseUser, type TokenStorage } from "./auth";
 import { ApiError } from "./errors";
 
 class MemoryStorage implements TokenStorage {
@@ -267,5 +267,129 @@ describe("AuthService", () => {
     expect(user).toEqual({ id: "u1", email: "a@b.c", fullName: undefined });
     expect(auth.isSignedIn()).toBe(true);
     expect(JSON.parse(storage.value!)).toMatchObject({ accessToken: "access-1", refreshToken: "refresh-1" });
+  });
+
+  it("keeps fresh tokens when the profile call fails transiently but drops them on 401", async () => {
+    const storage = new MemoryStorage();
+    let profileMode: "network" | "unauthorized" = "network";
+    const auth = new AuthService({
+      apiBaseUrl: baseUrl,
+      clientId: "digbly-vscode",
+      storage,
+      openExternal: async (authorizeUrl: string) => {
+        const parsed = new URL(authorizeUrl);
+        const redirect = new URL(parsed.searchParams.get("redirect_uri")!);
+        redirect.searchParams.set("code", "code-transient");
+        redirect.searchParams.set("state", parsed.searchParams.get("state")!);
+        await fetch(redirect.toString());
+      },
+      timeoutMs: 3_000,
+      fetchImpl: async (resource, init) => {
+        const url = typeof resource === "string" ? resource : resource instanceof URL ? resource.toString() : resource.url;
+        if (url.endsWith("/v1/auth/me")) {
+          if (profileMode === "network") {
+            throw new TypeError("fetch failed");
+          }
+          return new Response(JSON.stringify({ detail: "unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return fetch(resource, init);
+      },
+    });
+    handler = (url, _request, body, response) => {
+      if (url === "/v1/oauth/token") {
+        if (new URLSearchParams(body).get("grant_type") === "refresh_token") {
+          response.writeHead(400, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ error: "invalid_grant" }));
+          return;
+        }
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ access_token: "access-t1", refresh_token: "refresh-t1", expires_in: 3600 }));
+        return;
+      }
+      response.writeHead(404);
+      response.end();
+    };
+
+    await expect(auth.signIn()).rejects.toThrow(/Could not reach/);
+    expect(auth.isSignedIn()).toBe(true);
+    expect(storage.value).toContain("access-t1");
+
+    // A revoked session (401 + failed refresh) drops the stored tokens.
+    profileMode = "unauthorized";
+    await expect(auth.signIn()).rejects.toThrow();
+    expect(auth.isSignedIn()).toBe(false);
+    expect(storage.value).toBeUndefined();
+  });
+
+  it("adopts a rotated pair from another window instead of clearing the shared secret", async () => {
+    const storage = new MemoryStorage();
+    const expired = { accessToken: "old-access", refreshToken: "refresh-r1", tokenType: "bearer", expiresAt: Date.now() - 60_000 };
+    storage.value = JSON.stringify(expired);
+    const auth = new AuthService({
+      apiBaseUrl: baseUrl,
+      clientId: "digbly-vscode",
+      storage,
+      openExternal: async () => undefined,
+    });
+    expect(await auth.init()).toMatchObject({ accessToken: "old-access" });
+    // Another VS Code window rotated R1 -> R2 in the shared SecretStorage.
+    const rotated = { accessToken: "new-access", refreshToken: "refresh-r2", tokenType: "bearer", expiresAt: Date.now() + 3_600_000 };
+    storage.value = JSON.stringify(rotated);
+    handler = (_url, _request, _body, response) => {
+      response.writeHead(400, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: "invalid_grant", error_description: "stale refresh token" }));
+    };
+    const token = await auth.refreshAccessToken();
+    expect(token).toBe("new-access");
+    expect(auth.getStoredTokens()?.refreshToken).toBe("refresh-r2");
+    expect(JSON.parse(storage.value!)).toMatchObject({ refreshToken: "refresh-r2" });
+  });
+
+  it("reports session loss only when the failed refresh token is still the stored one", async () => {
+    const storage = new MemoryStorage();
+    storage.value = JSON.stringify({
+      accessToken: "old-access",
+      refreshToken: "refresh-r1",
+      tokenType: "bearer",
+      expiresAt: Date.now() - 60_000,
+    });
+    let lost = 0;
+    const auth = new AuthService({
+      apiBaseUrl: baseUrl,
+      clientId: "digbly-vscode",
+      storage,
+      openExternal: async () => undefined,
+      onSessionLost: () => {
+        lost += 1;
+      },
+    });
+    await auth.init();
+    handler = (_url, _request, _body, response) => {
+      response.writeHead(400, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: "invalid_grant" }));
+    };
+    expect(await auth.refreshAccessToken()).toBeNull();
+    expect(lost).toBe(1);
+    expect(auth.isSignedIn()).toBe(false);
+    expect(storage.value).toBeUndefined();
+  });
+
+  it("cancels browser sign-in through the abort signal and persists nothing", async () => {
+    const storage = new MemoryStorage();
+    const auth = new AuthService({
+      apiBaseUrl: baseUrl,
+      clientId: "digbly-vscode",
+      storage,
+      openExternal: async () => undefined,
+      timeoutMs: 3_000,
+    });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(auth.signIn({ signal: controller.signal })).rejects.toThrow(/cancelled/);
+    expect(storage.value).toBeUndefined();
+    expect(auth.isSignedIn()).toBe(false);
   });
 });

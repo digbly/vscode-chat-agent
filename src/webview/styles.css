@@ -3145,3 +3145,46 @@ body[data-location="editor"] {
     opacity: 1;
   }
 }
+
+/* ------------------------------------------------------------------------- */
+/* Review hardening: narrow sidebars, long localizations, forced colors      */
+/* ------------------------------------------------------------------------- */
+
+/* Long permission labels (de/fr/ru) must wrap instead of clipping at ~300px. */
+.segmented {
+  flex-wrap: wrap;
+}
+
+.segmented-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (forced-colors: active) {
+  .segmented-btn[aria-pressed="true"],
+  .mention-item.is-active,
+  .chip,
+  .prompt-card,
+  .tool-row,
+  .toast,
+  .modal-card,
+  .history-item.is-current {
+    border-color: Highlight;
+  }
+
+  .segmented-btn:focus-visible,
+  .mention-item:focus-visible,
+  .btn:focus-visible,
+  button:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+
+  .segmented-btn[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+}

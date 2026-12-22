@@ -68,52 +68,71 @@ function incomingIsPrefix(incoming: TranscriptItem, local: TranscriptItem): bool
 }
 
 /**
- * Merge a fresh snapshot's items with local items. Returns null when the
- * snapshot is not a prefix and should replace local state entirely.
+ * Merge a fresh snapshot's items with local items.
+ *
+ * The local transcript keeps its own IDs for every item the snapshot confirms
+ * (so toggled thinking blocks and scroll position survive the next message),
+ * local streamed deltas that the snapshot has not caught up with are kept, and
+ * newly appended host items are added. Returns null when the snapshot is not a
+ * prefix-compatible view of local state and should replace it entirely.
  */
 export function mergeLocalItems(
   local: TranscriptItem[],
   incoming: TranscriptItem[],
 ): TranscriptItem[] | null {
-  if (incoming.length > local.length) {
-    return null;
-  }
-  for (let index = 0; index < incoming.length; index += 1) {
+  const shared = Math.min(local.length, incoming.length);
+  for (let index = 0; index < shared; index += 1) {
     const incomingItem = incoming[index];
     const localItem = local[index];
     if (!incomingItem || !localItem || !incomingIsPrefix(incomingItem, localItem)) {
       return null;
     }
   }
-  return local.map((localItem, index) => {
-    const incomingItem = incoming[index];
-    if (!incomingItem) {
-      return localItem;
-    }
-    if (localItem.kind === "assistant" && incomingItem.kind === "assistant") {
-      // The host is authoritative about whether the answer is still streaming,
-      // while the local item keeps the longer text/reasoning.
-      const streaming = localItem.streaming === true && incomingItem.streaming === true;
-      if (streaming === (localItem.streaming === true)) {
+  if (incoming.length <= local.length) {
+    // Snapshot is the same length or shorter: keep local items (and any local
+    // streaming extras the snapshot has not caught up with yet).
+    return local.map((localItem, index) => {
+      const incomingItem = incoming[index];
+      if (!incomingItem) {
         return localItem;
       }
-      return { ...localItem, streaming };
-    }
-    if (localItem.kind === "tool" && incomingItem.kind === "tool") {
-      // A terminal tool state in the snapshot replaces a lingering local
-      // running state (for example if a toolEnd event was missed).
-      if (localItem.status === "running" && incomingItem.status !== "running") {
-        return {
-          ...localItem,
-          status: incomingItem.status,
-          output: incomingItem.output ?? localItem.output,
-          meta: incomingItem.meta ?? localItem.meta,
-        };
-      }
+      return reconcileLocalItem(localItem, incomingItem);
+    });
+  }
+  // Snapshot has new tail items (for example the next user message): keep the
+  // confirmed local prefix with its original IDs and append the incoming tail.
+  const prefix = local.map((localItem, index) => {
+    const incomingItem = incoming[index];
+    return incomingItem ? reconcileLocalItem(localItem, incomingItem) : localItem;
+  });
+  return [...prefix, ...incoming.slice(local.length)];
+}
+
+/** Server-authoritative terminal/streaming facts applied to a local item. */
+function reconcileLocalItem(localItem: TranscriptItem, incomingItem: TranscriptItem): TranscriptItem {
+  if (localItem.kind === "assistant" && incomingItem.kind === "assistant") {
+    // The host is authoritative about whether the answer is still streaming,
+    // while the local item keeps the longer text/reasoning.
+    const streaming = localItem.streaming === true && incomingItem.streaming === true;
+    if (streaming === (localItem.streaming === true)) {
       return localItem;
     }
+    return { ...localItem, streaming };
+  }
+  if (localItem.kind === "tool" && incomingItem.kind === "tool") {
+    // A terminal tool state in the snapshot replaces a lingering local
+    // running state (for example if a toolEnd event was missed).
+    if (localItem.status === "running" && incomingItem.status !== "running") {
+      return {
+        ...localItem,
+        status: incomingItem.status,
+        output: incomingItem.output ?? localItem.output,
+        meta: incomingItem.meta ?? localItem.meta,
+      };
+    }
     return localItem;
-  });
+  }
+  return localItem;
 }
 
 /**

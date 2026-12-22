@@ -17,11 +17,9 @@ export interface CopyButtonProps {
   copiedLabel: string;
   post: PostMessage;
   className?: string;
-  /** Tooltip text when it should differ from the visible label. */
-  title?: string;
 }
 
-export function CopyButton({ text, label, copiedLabel, post, className, title }: CopyButtonProps) {
+export function CopyButton({ text, label, copiedLabel, post, className }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
 
@@ -52,7 +50,7 @@ export function CopyButton({ text, label, copiedLabel, post, className, title }:
       type="button"
       className={className ? `copy-btn ${className}` : "copy-btn"}
       onClick={handleClick}
-      title={title ?? label}
+      title={label}
     >
       {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
       <span aria-live="polite">{copied ? copiedLabel : label}</span>

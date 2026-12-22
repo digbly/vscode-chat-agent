@@ -141,5 +141,8 @@
   "Write file": "Dosya yaz",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Çalışma alanı klasöründe yazın ve komutları çalıştırın; riskli veya dış komutlar onay gerektirir.",
   "Your AI coding agent, right inside VS Code.": "AI kodlama ajanınız, doğrudan VS Code içinde.",
-  "Your answer": "Yanıtınız"
+  "Your answer": "Yanıtınız",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Sıkıştırılamadı: daha eski geçmiş tek bir istekte özetlenemeyecek kadar büyük. Yeni bir konuşma başlatın veya özet kaydedildikten sonra yeniden sıkıştırın.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Bu komut, Digbly'nin inceleyemediği kabuk hileleri veya satır içi kod kullanıyor. Çalıştırmadan önce dikkatlice inceleyin.",
+  "Your Digbly session has expired. Sign in again.": "Digbly oturumunuzun süresi doldu. Yeniden giriş yapın."
 }

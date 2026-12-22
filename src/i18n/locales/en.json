@@ -34,6 +34,7 @@
   "Copy answer": "Copy answer",
   "Copy output": "Copy output",
   "Could not compact the conversation: {{reason}}": "Could not compact the conversation: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Could not compact: the summary is not shorter than the history it replaces.",
   "Could not open the browser. Copy the link and open it manually.": "Could not open the browser. Copy the link and open it manually.",
   "Could not open the file.": "Could not open the file.",
@@ -127,6 +128,7 @@
   "Thinking": "Thinking",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "This command matches a risky or destructive pattern. Review it carefully before running.",
   "This command runs outside the workspace folder.": "This command runs outside the workspace folder.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.",
   "To-do list": "To-do list",
   "Type a follow-up to queue it…": "Type a follow-up to queue it…",
   "Type your answer…": "Type your answer…",
@@ -141,5 +143,6 @@
   "Write file": "Write file",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Write inside the workspace folder and run commands; risky or outside commands need approval.",
   "Your AI coding agent, right inside VS Code.": "Your AI coding agent, right inside VS Code.",
-  "Your answer": "Your answer"
+  "Your answer": "Your answer",
+  "Your Digbly session has expired. Sign in again.": "Your Digbly session has expired. Sign in again."
 }

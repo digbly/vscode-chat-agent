@@ -7,7 +7,12 @@
 import { useId } from "react";
 
 import { t } from "../../i18n";
-import type { ModelInfo, PermissionMode, UiState } from "../../shared/types";
+import {
+  PERMISSION_MODES,
+  type ModelInfo,
+  type PermissionMode,
+  type UiState,
+} from "../../shared/types";
 import type { PostMessage } from "../clipboard";
 import {
   permissionModeDescription,
@@ -22,7 +27,6 @@ import {
   InfoIcon,
 } from "./icons";
 
-const PERMISSION_MODES: PermissionMode[] = ["read_only", "workspace_write", "full_access"];
 
 function modelOptionLabel(model: ModelInfo): string {
   return model.alias && model.alias !== model.id ? `${model.alias} (${model.id})` : model.id;

@@ -28,7 +28,7 @@ export function buildWebviewHtml(
   const csp = [
     "default-src 'none'",
     `style-src ${webview.cspSource} 'unsafe-inline'`,
-    `img-src ${webview.cspSource} data: https:`,
+    `img-src ${webview.cspSource} data:`,
     `font-src ${webview.cspSource}`,
     `script-src 'nonce-${scriptNonce}'`,
   ].join("; ");

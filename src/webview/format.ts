@@ -15,11 +15,16 @@ export function formatTokenCount(value: number): string {
   }
   if (value < 1_000_000) {
     const thousands = value / 1000;
+    if (thousands >= 999.5) {
+      // 999,500–999,999 rounds to 1000k; show 1.0M instead.
+      const millions = value / 1_000_000;
+      return `${(Math.round(millions * 10) / 10).toFixed(1)}M`;
+    }
     const rounded = thousands >= 100 ? Math.round(thousands) : Math.round(thousands * 10) / 10;
     return `${rounded}k`;
   }
   const millions = value / 1_000_000;
-  return `${Math.round(millions * 10) / 10}M`;
+  return `${(Math.round(millions * 10) / 10).toFixed(1)}M`;
 }
 
 /** Grouped exact number for tooltips and accessible labels. */

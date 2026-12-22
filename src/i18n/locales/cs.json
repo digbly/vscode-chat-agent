@@ -141,5 +141,8 @@
   "Write file": "Zápis souboru",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Zapisovat ve složce pracovního prostoru a spouštět příkazy; rizikové nebo vnější příkazy vyžadují schválení.",
   "Your AI coding agent, right inside VS Code.": "Váš AI programátorský agent přímo ve VS Code.",
-  "Your answer": "Vaše odpověď"
+  "Your answer": "Vaše odpověď",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Kompaktovat se nepodařilo: starší historie je příliš velká na shrnutí v jednom požadavku. Začněte nový rozhovor nebo zkuste kompaktovat znovu po uložení shrnutí.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Tento příkaz používá triky shellu nebo vložený kód, které Digbly nedokáže zkontrolovat. Před spuštěním ho pečlivě zkontrolujte.",
+  "Your Digbly session has expired. Sign in again.": "Vaše relace Digbly vypršela. Přihlaste se znovu."
 }

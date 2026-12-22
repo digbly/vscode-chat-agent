@@ -25,6 +25,50 @@ describe("conversations", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  it("drops invalid messages and repairs tool-call pairing when parsing", () => {
+    const parsed = parseConversation({
+      id: "conv-1",
+      title: "Loaded",
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [
+        { role: "user", content: "hi" },
+        { role: "assistant", content: null, tool_calls: "not-an-array" },
+        { role: "assistant", content: null, tool_calls: [
+          { id: "c1", type: "function", function: { name: "read", arguments: "{}" } },
+          { id: "c2", type: "function", function: { name: "read", arguments: "{}" } },
+          { id: "bad", type: "function", function: { name: 42, arguments: "{}" } },
+        ] },
+        { role: "tool", tool_call_id: "c1", content: "file contents" },
+        { role: "tool", tool_call_id: "ghost", content: "orphan" },
+        { role: "wizard", content: "unknown role" },
+      ],
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed!.messages).toEqual([
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "" },
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [{ id: "c1", type: "function", function: { name: "read", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "c1", content: "file contents" },
+    ]);
+  });
+
+  it("writes no temp files behind and keeps concurrent saves intact", async () => {
+    const first = createConversation("/work/a");
+    first.messages = [{ role: "user", content: "one" }];
+    const second = createConversation("/work/a");
+    second.messages = [{ role: "user", content: "two" }];
+    await Promise.all([store.save(first), store.save(second), store.save(first)]);
+    expect((await store.load(first.id))?.messages).toEqual([{ role: "user", content: "one" }]);
+    expect((await store.load(second.id))?.messages).toEqual([{ role: "user", content: "two" }]);
+    const entries = await readdir(directory);
+    expect(entries.filter((entry) => entry.endsWith(".tmp"))).toEqual([]);
+  });
+
   it("saves, loads, lists and deletes a conversation", async () => {
     const conversation = createConversation("/work/a");
     conversation.title = "Fix login";

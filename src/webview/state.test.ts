@@ -325,6 +325,59 @@ describe("chatReducer state snapshots", () => {
     expect((itemsOf(next)[1] as AssistantTranscriptItem).text).toBe("Hello there");
   });
 
+  it("keeps local ids and toggled state when a snapshot appends the next user message", () => {
+    let state = baseState({
+      conversation: conversation({
+        items: [
+          userItem("hi"),
+          assistantItem("Hello", { id: "local-a", streaming: false }),
+          { kind: "notice", id: "local-n", ts: 5, text: "Stopped", level: "info" },
+        ],
+      }),
+      busy: false,
+    });
+    state = apply(state, {
+      type: "state",
+      state: baseState({
+        conversation: conversation({
+          items: [
+            userItem("hi"),
+            assistantItem("Hello", { id: "host-a", streaming: false }),
+            { kind: "notice", id: "host-n", ts: 5, text: "Stopped", level: "info" },
+            userItem("follow-up", "u2"),
+          ],
+        }),
+        busy: true,
+      }),
+    });
+    const items = itemsOf(state);
+    expect(items.map((item) => item.id)).toEqual(["u1", "local-a", "local-n", "u2"]);
+    expect((items[3] as UserTranscriptItem).text).toBe("follow-up");
+    expect(state.busy).toBe(true);
+  });
+
+  it("still replaces items when a longer snapshot disagrees with the local prefix", () => {
+    const state = baseState({
+      conversation: conversation({
+        items: [userItem("hi"), assistantItem("Hel", { id: "local-a", streaming: true })],
+      }),
+      busy: true,
+    });
+    const next = apply(state, {
+      type: "state",
+      state: baseState({
+        conversation: conversation({
+          items: [
+            userItem("hi"),
+            assistantItem("Hello there", { id: "host-a", streaming: false }),
+            userItem("next", "u2"),
+          ],
+        }),
+      }),
+    });
+    expect(itemsOf(next).map((item) => item.id)).toEqual(["u1", "host-a", "u2"]);
+  });
+
   it("replaces items when the conversation id changes", () => {
     const state = baseState({
       conversation: conversation({ id: "conv-1", items: [userItem("old"), assistantItem("old answer")] }),

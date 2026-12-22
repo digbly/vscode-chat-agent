@@ -155,7 +155,7 @@ describe("DigblyClient against a local server", () => {
   });
 
   it("streams text, reasoning, tool-call fragments, usage and finish across chunk boundaries", async () => {
-    handler = (url, request, body, response) => {
+    handler = (url, request, _body, response) => {
       if (url !== "/v1/chat/completions" || request.method !== "POST") {
         response.writeHead(404);
         response.end();

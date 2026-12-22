@@ -7,7 +7,7 @@
  * when the user just sent a message / switched conversations).
  */
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 
 import { t } from "../../i18n";
 import type {
@@ -36,7 +36,7 @@ import { ToolRow } from "./ToolRow";
 
 const NEAR_BOTTOM_PX = 80;
 
-function UserRow({ item }: { item: UserTranscriptItem }) {
+function UserRowBase({ item }: { item: UserTranscriptItem }) {
   const attachments = item.attachments ?? [];
   return (
     <div className="msg user">
@@ -57,7 +57,7 @@ function UserRow({ item }: { item: UserTranscriptItem }) {
   );
 }
 
-function AssistantRow({
+function AssistantRowBase({
   item,
   locale,
   post,
@@ -115,7 +115,7 @@ function AssistantRow({
   );
 }
 
-function NoticeRow({ item }: { item: NoticeTranscriptItem }) {
+function NoticeRowBase({ item }: { item: NoticeTranscriptItem }) {
   const Icon =
     item.level === "error"
       ? AlertCircleIcon
@@ -135,7 +135,7 @@ function NoticeRow({ item }: { item: NoticeTranscriptItem }) {
   );
 }
 
-function EmptyState({
+function EmptyStateBase({
   locale,
   onSuggestion,
 }: {
@@ -193,6 +193,13 @@ export interface TranscriptProps {
   post: PostMessage;
   onSuggestion: (text: string) => void;
 }
+
+// Old transcript rows are referentially stable across a streaming delta, so
+// memoized rows skip re-rendering the whole history on every token.
+const UserRow = memo(UserRowBase);
+const AssistantRow = memo(AssistantRowBase);
+const NoticeRow = memo(NoticeRowBase);
+const EmptyState = memo(EmptyStateBase);
 
 export function Transcript({
   items,

@@ -28,6 +28,7 @@ export function ApprovalCard({ approval, locale, post }: ApprovalCardProps) {
     .filter(Boolean);
   const risky = approval.risky === true || reasons.includes("risky_pattern");
   const outside = reasons.includes("outside_workspace");
+  const uninspectable = reasons.includes("uninspectable_command");
 
   const decide = (decision: ApprovalDecision) => {
     if (submitted) {
@@ -61,7 +62,7 @@ export function ApprovalCard({ approval, locale, post }: ApprovalCardProps) {
         </code>
       </div>
 
-      {risky || outside ? (
+      {risky || outside || uninspectable ? (
         <div className="prompt-warnings">
           {risky ? (
             <div className="prompt-warning" role="note">
@@ -78,6 +79,17 @@ export function ApprovalCard({ approval, locale, post }: ApprovalCardProps) {
             <div className="prompt-warning" role="note">
               <AlertTriangleIcon size={14} />
               <span>{t(locale, "This command runs outside the workspace folder.")}</span>
+            </div>
+          ) : null}
+          {uninspectable ? (
+            <div className="prompt-warning" role="note">
+              <AlertTriangleIcon size={14} />
+              <span>
+                {t(
+                  locale,
+                  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.",
+                )}
+              </span>
             </div>
           ) : null}
         </div>
@@ -126,9 +138,15 @@ export function QuestionCard({ question, locale, post }: QuestionCardProps) {
   const [text, setText] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
-  const options = (question.options ?? []).filter(
-    (option): option is string => typeof option === "string" && option.trim().length > 0,
-  );
+  // Deduplicate: the model may repeat an option, which would collide as a
+  // React key and toggle two entries at once in multi-select mode.
+  const options = [
+    ...new Set(
+      (question.options ?? []).filter(
+        (option): option is string => typeof option === "string" && option.trim().length > 0,
+      ),
+    ),
+  ];
   const multiple = question.multiple === true;
   const trimmed = text.trim();
   const canSubmit = multiple ? selected.length > 0 || trimmed.length > 0 : trimmed.length > 0;

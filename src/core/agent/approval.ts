@@ -4,77 +4,167 @@
  * - A command that stays inside the workspace runs without asking.
  * - A command line naming a path outside the workspace asks first.
  * - A known destructive command asks whatever the working directory is.
+ * - Commands the checker cannot parse (inline interpreter code, command
+ *   substitution, heredocs, unquoted cmd/PowerShell payloads, unknown `~user`
+ *   or `%VAR%` paths) ask instead of being assumed safe.
  * - "Allow for the whole chat session" remembers the exact command + directory
  *   in memory only, for this conversation; nothing is persisted.
  * - No answer, a denial, an abort or a missing handler fails closed.
  *
- * The outside check reads the command line; it is a gate, not a sandbox, and is
- * biased towards asking when it cannot prove the command is confined.
+ * The check reads the command line; it is a gate, not a sandbox. It is biased
+ * towards asking whenever it cannot prove the command is confined.
  */
 
 import os from "node:os";
 import path from "node:path";
 
-export type ApprovalDecision = "allow_once" | "allow_session" | "deny";
+import type { ApprovalDecision, ApprovalRequest } from "./types";
 
-export interface ApprovalRequest {
-  command: string;
-  cwd: string;
-  risky: boolean;
-  /** Machine-readable reason: `risky_pattern`, `outside_workspace`. */
-  reason: string;
-}
-
-export const MAX_COMMAND_PREVIEW_CHARS = 2_000;
+export type { ApprovalDecision, ApprovalRequest };
 
 const COMMAND_START = "(?:^|[;&|]\\s*)";
+const ENV_ARGS = "(?:\\s+[A-Za-z_][A-Za-z0-9_]*=\\S+)*";
 const WRAPPER =
-  "(?:(?:npx|pnpx|bunx|pnpm\\s+exec|yarn\\s+exec|yarn|env|time|nice|command|exec|nohup)\\s+)?";
+  `(?:(?:npx|pnpx|bunx|pnpm\\s+exec|yarn\\s+exec|yarn|env${ENV_ARGS}|time(?:\\s+-\\S+)*|nice(?:\\s+[^;&|\\s]+)*|command|exec|nohup|setsid|timeout(?:\\s+[^;&|\\s]+)+|xargs(?:\\s+[^;&|\\s]+)*)\\s+)?`;
+const GIT_PREFIX =
+  "git\\s+(?:(?:-C\\s+\\S+|--?[A-Za-z][A-Za-z0-9-]*(?:=\\S+)?)\\s+)*";
 
 /** Patterns for commands whose effect is hard to undo or reaches outside. */
 export const RISKY_PATTERN_SOURCES: readonly string[] = [
   `${COMMAND_START}sudo\\b`,
   `${COMMAND_START}${WRAPPER}rm\\s+(-[a-zA-Z]+\\s+)*(-[a-zA-Z]*r[a-zA-Z]*|--recursive)\\b`,
-  `${COMMAND_START}${WRAPPER}git\\s+(push|reset\\s+--hard)\\b`,
-  `${COMMAND_START}${WRAPPER}git\\s+clean\\b[^;&|]*(?:-[a-zA-Z]*f[a-zA-Z]*|--force\\b)`,
-  `${COMMAND_START}${WRAPPER}git\\s+checkout\\s+(?:[^;&|]*\\s)?(?:--\\s+\\S|\\.(?:\\s|$)|-f\\b)`,
-  `${COMMAND_START}${WRAPPER}git\\s+restore\\b`,
+  `${COMMAND_START}${WRAPPER}${GIT_PREFIX}(push|reset\\s+--hard)\\b`,
+  `${COMMAND_START}${WRAPPER}${GIT_PREFIX}clean\\b[^;&|]*(?:-[a-zA-Z]*f[a-zA-Z]*|--force\\b)`,
+  `${COMMAND_START}${WRAPPER}${GIT_PREFIX}checkout\\s+(?:[^;&|]*\\s)?(?:--\\s+\\S|\\.(?:\\s|$)|-f\\b)`,
+  `${COMMAND_START}${WRAPPER}${GIT_PREFIX}restore\\b`,
   `${COMMAND_START}${WRAPPER}find\\b[^;&|]*(?:\\s-delete\\b|-exec\\s+rm\\b)`,
   `${COMMAND_START}${WRAPPER}xargs\\b[^;&|]*\\srm\\b`,
   `${COMMAND_START}${WRAPPER}rsync\\b[^;&|]*--delete\\b`,
   `${COMMAND_START}${WRAPPER}(shred|truncate|wipefs)\\b`,
   `${COMMAND_START}(chmod|chown)\\s+(-R\\s+)?[0-7]{3,4}\\s+/`,
-  `${COMMAND_START}${WRAPPER}(curl|wget)\\b[^|]*\\|\\s*(sudo\\s+)?(ba)?sh`,
+  `${COMMAND_START}${WRAPPER}(curl|wget)\\b[^|]*\\|\\s*(sudo\\s+)?(ba|da|z|k)?sh`,
   `${COMMAND_START}(shutdown|reboot|halt)\\b`,
   `${COMMAND_START}${WRAPPER}dd\\s+if=`,
   `${COMMAND_START}${WRAPPER}mkfs\\b`,
   `${COMMAND_START}(killall\\b|pkill\\s+-9\\b)`,
   `${COMMAND_START}${WRAPPER}(npm|pnpm|yarn)\\s+(publish|unpublish)\\b`,
   `${COMMAND_START}${WRAPPER}docker\\s+(system\\s+prune|rm\\s+-f)`,
+  // Windows destructive commands (cmd.exe and PowerShell).
+  `${COMMAND_START}(del\\s+/[a-z]*[sq]|rd\\s+/s|rmdir\\s+/s|format\\s+[a-z]:|diskpart|reg\\s+delete|taskkill\\s+/f\\b)`,
+  `${COMMAND_START}(Remove-Item|Remove-ItemProperty|Clear-Content|Format-Volume|Stop-Computer)\\b`,
+];
+
+/**
+ * Commands the checker cannot inspect or prove confined: inline interpreter
+ * payloads, evaluated strings, shell substitutions, heredocs, unbalanced
+ * quotes and cmd/PowerShell wrappers. These ask with reason
+ * `uninspectable_command`.
+ */
+export const UNINSPECTABLE_PATTERN_SOURCES: readonly string[] = [
+  // `bash -c '...'`, `sh -c`, `zsh -lc`, `dash -c`, `ksh -c`.
+  `${COMMAND_START}${WRAPPER}(?:ba|da|z|k)?sh\\s+(?:-[A-Za-z]*c\\b|--command\\b)`,
+  // `python -c`, `node -e`, `perl -e`, `ruby -e`, `php -r`, `deno eval`, ...
+  `${COMMAND_START}(?:python[\\d.]*|py|node(?:js)?|deno|bun|perl|ruby|php|lua|osascript)\\b[^;&|]*(?:\\s+-[A-Za-z]*(?:c|e|r)\\b|\\s+eval\\b|\\s+--eval\\b)`,
+  // `eval "..."`.
+  `${COMMAND_START}${WRAPPER}eval\\b`,
+  // PowerShell/cmd wrappers (payload syntax is not analysed).
+  `${COMMAND_START}(?:cmd(?:\\.exe)?\\s+/[ck]\\b|powershell(?:\\.exe)?\\b|pwsh\\b)`,
+  // awk programs can call `system()` / pipe commands.
+  `${COMMAND_START}awk\\b[^;&|]*\\bsystem\\s*\\(`,
 ];
 
 export const RISKY_PATTERNS: readonly RegExp[] = RISKY_PATTERN_SOURCES.map(
   (pattern) => new RegExp(pattern, "i"),
 );
+export const UNINSPECTABLE_PATTERNS: readonly RegExp[] = UNINSPECTABLE_PATTERN_SOURCES.map(
+  (pattern) => new RegExp(pattern, "i"),
+);
+
+/**
+ * Normalize separators so risky patterns anchored at a command start also see
+ * newline-separated commands, subshells, command substitutions and backticks.
+ */
+export function normalizeCommand(command: string): string {
+  return command
+    .replace(/\r\n?/g, "\n")
+    .replace(/\n/g, "; ")
+    .replace(/`/g, "; ")
+    .replace(/\$\(/g, "; ")
+    .replace(/[()]/g, "; ");
+}
 
 /** Return whether `command` matches a known destructive pattern. */
 export function isRisky(command: string): boolean {
-  return RISKY_PATTERNS.some((pattern) => pattern.test(command));
+  const normalized = normalizeCommand(command);
+  return RISKY_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+/** True when `command` contains a construct the approval checker cannot parse. */
+export function isUninspectable(command: string): boolean {
+  if (hasUnbalancedQuotes(command)) {
+    return true;
+  }
+  const normalized = normalizeCommand(command);
+  if (command.includes("`") || command.includes("$(")) {
+    return true;
+  }
+  if (/<<</.test(command) || /<<-?\s*['"]?[A-Za-z_]/.test(command)) {
+    return true;
+  }
+  return UNINSPECTABLE_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+function hasUnbalancedQuotes(command: string): boolean {
+  const windows = isWindows();
+  let quote: '"' | "'" | null = null;
+  for (let index = 0; index < command.length; index += 1) {
+    const ch = command[index] ?? "";
+    if (quote) {
+      if (ch === "\\" && !windows && quote === '"') {
+        index += 1;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    }
+  }
+  return quote !== null;
 }
 
 const DEVICE_PATHS = new Set(["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin", "/dev/tty", "nul"]);
 const REDIRECT_CHARS = new Set(["<", ">", "&", "|"]);
 const SEPARATORS = new Set([";", "&", "|", "(", ")"]);
-const INTERPRETER_NAMES = new Set(["python", "node", "py", "sh", "bash", "zsh", "pwsh", "powershell"]);
+const INTERPRETER_NAMES = new Set([
+  "python",
+  "node",
+  "nodejs",
+  "py",
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "ksh",
+  "pwsh",
+  "powershell",
+  "perl",
+  "ruby",
+  "php",
+]);
 
 function isWindows(): boolean {
   return process.platform === "win32";
 }
 
 /**
- * Split a command line into shell words, keeping separators (`;`, `&&`, `|`)
- * as separate words. Unterminated quotes fall back to a whitespace split, which
- * the caller treats conservatively.
+ * Split a command line into shell words, keeping separators (`;`, `&&`, `|`,
+ * `(`, `)`) as separate words and treating newlines as word boundaries.
+ * Unterminated quotes fall back to a whitespace split; `isUninspectable`
+ * separately rejects unbalanced quotes.
  */
 export function splitCommandWords(command: string): string[] {
   const windows = isWindows();
@@ -129,7 +219,6 @@ export function splitCommandWords(command: string): string[] {
   if (current) {
     words.push(current);
   }
-  // Detect an unterminated quote: the caller falls back to a conservative split.
   if (quote) {
     return command.split(/\s+/).filter(Boolean);
   }
@@ -158,37 +247,69 @@ function stripRedirections(word: string): string {
   return cleaned;
 }
 
-/** Return the path `word` names, or `null` when it names no path. */
+/**
+ * Return the path candidate `word` names, or `null` when it names no path.
+ * Quoted paths containing spaces, `NAME=value` assignments, attached short
+ * option values (`-o/tmp/out`, `-C/tmp`) and unknown `~user`/`%VAR%` paths are
+ * all surfaced so the outside check can resolve or reject them.
+ */
 export function pathWord(word: string): string | null {
   let cleaned = word;
-  if (cleaned.length >= 2 && cleaned.startsWith(cleaned[0] ?? "") && (cleaned[0] === "'" || cleaned[0] === '"') && cleaned.endsWith(cleaned[0] ?? "")) {
+  if (
+    cleaned.length >= 2 &&
+    (cleaned[0] === "'" || cleaned[0] === '"') &&
+    cleaned.endsWith(cleaned[0] ?? "")
+  ) {
     cleaned = cleaned.slice(1, -1);
   }
   if (!cleaned || cleaned === "-") {
-    return null;
-  }
-  if (/\s/.test(cleaned)) {
     return null;
   }
   cleaned = stripRedirections(cleaned);
   if (!cleaned || DEVICE_PATHS.has(cleaned.toLowerCase())) {
     return null;
   }
-  if (cleaned.startsWith("-")) {
-    const eq = cleaned.indexOf("=");
-    if (eq === -1) {
+  // `NAME=value` environment assignment: inspect the value.
+  const assignment = /^[A-Za-z_][A-Za-z0-9_]*=(.*)$/.exec(cleaned);
+  if (assignment) {
+    cleaned = assignment[1] ?? "";
+    if (!cleaned) {
       return null;
     }
-    cleaned = cleaned.slice(eq + 1);
+  }
+  if (cleaned.startsWith("-")) {
+    const eq = cleaned.indexOf("=");
+    if (eq !== -1) {
+      cleaned = cleaned.slice(eq + 1);
+    } else {
+      // Attached value on a short option: `-o/tmp/out`, `-C/tmp`, `-f/etc/x`.
+      const separatorIndex = cleaned.search(/[\\/]/);
+      if (separatorIndex === -1) {
+        return null;
+      }
+      cleaned = cleaned.slice(separatorIndex);
+    }
   }
   if (!cleaned) {
     return null;
   }
-  if (cleaned === "." || cleaned === ".." || cleaned.startsWith("~") || cleaned.startsWith("$")) {
+  const pathish =
+    cleaned === "." ||
+    cleaned === ".." ||
+    cleaned.startsWith("~") ||
+    cleaned.startsWith("$") ||
+    /%[^%]+%/.test(cleaned) ||
+    /^[A-Za-z]:[\\/]/.test(cleaned) ||
+    (isWindows() ? /[\\/]/.test(cleaned) : cleaned.includes("/"));
+  if (pathish) {
     return cleaned;
   }
-  const separators = isWindows() ? ["/", "\\"] : ["/"];
-  return separators.some((separator) => cleaned.includes(separator)) ? cleaned : null;
+  // Quoted paths with spaces and no separator on POSIX are still checked when
+  // they start with a separator; anything else with spaces is ordinary text.
+  if (/\s/.test(cleaned)) {
+    return null;
+  }
+  return null;
 }
 
 function isInterpreter(word: string): boolean {
@@ -200,11 +321,25 @@ function isInterpreter(word: string): boolean {
   return INTERPRETER_NAMES.has(name);
 }
 
+/**
+ * Expand a path candidate; `null` means the value cannot be resolved (unknown
+ * `~user`, unresolved `$VAR` or `%VAR%`) and the caller must ask.
+ */
 function expandPath(word: string): string | null {
   const home = os.homedir();
   let expanded = word.replace(/\$\{HOME\}/g, home).replace(/\$HOME/g, home);
+  if (/^\$[A-Za-z_{]/.test(expanded)) {
+    // Unresolved variable expansion: cannot prove where it points.
+    return null;
+  }
+  if (/^%[^%]+%/.test(expanded) || expanded.includes("%")) {
+    return null;
+  }
   if (expanded === "~" || expanded.startsWith("~/") || expanded.startsWith("~\\")) {
     expanded = path.join(home, expanded.slice(1));
+  } else if (expanded.startsWith("~")) {
+    // `~user/...`: another user's home directory.
+    return null;
   }
   if (expanded.includes("$")) {
     return null;
@@ -278,27 +413,21 @@ export function approvalReasonFor(
 ): { risky: boolean; reason: string } | null {
   const risky = isRisky(command);
   const outside = reachesOutsideProject(command, workdir, root);
-  if (!risky && !outside) {
+  const uninspectable = isUninspectable(command);
+  if (!risky && !outside && !uninspectable) {
     return null;
   }
-  return {
-    risky,
-    reason: risky && outside ? "risky_pattern, outside_workspace" : risky ? "risky_pattern" : "outside_workspace",
-  };
-}
-
-/** Whether a command needs approval in workspace-write mode. */
-export function needsApproval(command: string, workdir: string, root: string): boolean {
-  return approvalReasonFor(command, workdir, root) !== null;
-}
-
-/** Return the command line capped for display. */
-export function commandPreview(command: string): string {
-  const cleaned = command.trim();
-  if (cleaned.length <= MAX_COMMAND_PREVIEW_CHARS) {
-    return cleaned;
+  const reasons: string[] = [];
+  if (risky) {
+    reasons.push("risky_pattern");
   }
-  return `${cleaned.slice(0, MAX_COMMAND_PREVIEW_CHARS)}… (+${cleaned.length - MAX_COMMAND_PREVIEW_CHARS} more chars)`;
+  if (outside) {
+    reasons.push("outside_workspace");
+  }
+  if (uninspectable) {
+    reasons.push("uninspectable_command");
+  }
+  return { risky, reason: reasons.join(", ") };
 }
 
 /**
@@ -321,10 +450,6 @@ export class ApprovalGate {
     return this.allowed.has(this.key(cleaned, cwd));
   }
 
-  has(command: string, cwd: string): boolean {
-    return this.allows(command, cwd);
-  }
-
   /** Grant one exact command and directory for the rest of the session. */
   remember(command: string, cwd: string): void {
     const cleaned = command.trim();
@@ -332,10 +457,6 @@ export class ApprovalGate {
       return;
     }
     this.allowed.add(this.key(cleaned, cwd));
-  }
-
-  grant(command: string, cwd: string): void {
-    this.remember(command, cwd);
   }
 
   /** Return the grants as `[command, cwd]` pairs, for tests or diagnostics. */

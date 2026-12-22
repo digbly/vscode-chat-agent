@@ -256,15 +256,15 @@ targeted OAuth client migration test passes; README documents F5 run and OAuth/A
 All MVP items above are implemented and verified:
 
 - `pnpm typecheck` passes (strict TypeScript, `src/core/**` has no `vscode` imports).
-- `pnpm test` passes: 15 Vitest files / 150 focused tests (config + error mapping, SSE parser,
+- `pnpm test` passes: 16 Vitest files / 180 focused tests (config + error mapping, SSE parser,
   OAuth PKCE/loopback flows, auth refresh/sign-out, API client SSE + 401 refresh, conversations,
   context budget/fitting, compaction, tool-output spilling, repeat guards, prompts, built-in tools,
   approvals, jobs, image budget, web-fetch policy, Markdown safety, webview state reducer).
 - `pnpm build` bundles `dist/extension.js`, `dist/webview.js` and `dist/webview.css`; `pnpm package`
   produces `digbly-vscode-0.1.0.vsix`.
-- `node scripts/extract-i18n.mjs --check` is green: 143 UI keys translated in all 21 languages
+- `node scripts/extract-i18n.mjs --check` is green: 146 UI keys translated in all 21 languages
   (reusing the Digbly desktop catalogs where the source string matched, translating the rest).
-- Backend: `project-builder` migration `0074_seed_vscode_oauth_client` (chained on
+- Backend: `project-builder` migration `0077_seed_vscode_oauth_client` (chained on
   `0073_seed_next_app_template`) idempotently seeds the `digbly-vscode` loopback OAuth client;
   focused migration + OAuth tests pass (`test_migrations.py`, `test_oauth.py`), README and
   `deploy/env/api.env.example` updated.
@@ -286,14 +286,19 @@ Deviations / decisions made during implementation:
   spilled to `<globalStorage>/tool-output/`; ANSI escapes are stripped. The desktop's full RTK
   log filters were intentionally not ported (MVP scope).
 - **Permissions** are enforced twice: hidden from the advertised schemas and refused at dispatch.
-  `bash` approval triggers on risky patterns or paths outside the workspace in `workspace_write`;
-  session grants are exact `(command, cwd)` pairs held in memory per conversation.
+  `bash` approval triggers on risky patterns, paths outside the workspace, or constructs the
+  checker cannot inspect (`uninspectable_command`: inline interpreter code, `eval`, command
+  substitution, heredocs, unbalanced quotes, `cmd`/PowerShell wrappers, `awk system()`), and the
+  checker also handles newline/`&&` command separators, git global flags, wrapper commands
+  (`env`/`timeout`/`xargs`/`nohup`/`nice`), quoted paths with spaces, `NAME=value` assignments,
+  attached short-option paths, `~user`/`%VAR%` paths and Windows destructive commands. Session
+  grants are exact `(command, cwd)` pairs held in memory per conversation. The gate is documented
+  as a warning gate biased to asking, not a sandbox.
 - **Webview error turns**: the host appends localized notices for `stopped`, `truncated`, `looped`,
   `repeat`, `overflow`, `error` and empty answers before `turnEnded`; the webview renders those
   notice rows and only falls back to `turnEnded.error` if no notice arrived.
-- **Repository URL**: `pnpm package` passes `--baseContentUrl`/`--baseImagesUrl` pointing at the
-  intended `juzaweb/digbly-vscode-ext` GitHub repository so README relative links resolve; update
-  those flags (or add a `repository` field) when the real repository URL is chosen.
+- **Repository metadata**: `package.json` and the `pnpm package` base-URL flags point at
+  `digbly/vscode-chat-agent`, the target GitHub repository for the extension.
 
 Not implemented (deferred as planned): skills, `read_document`, subagents/workflow/team tasks, MCP
 proxy, goals/schedules, worktrees, CodeGraph/`project_graph`, integrated runtime, server project or
@@ -304,8 +309,8 @@ Verification commands:
 
 ```bash
 cd ~/projects/digbly-vscode-ext
-pnpm check                                   # typecheck + 150 tests + build
-node scripts/extract-i18n.mjs --check        # 143 keys, 21 locales complete
+pnpm check                                   # typecheck + 180 tests + build
+node scripts/extract-i18n.mjs --check        # 146 keys, 21 locales complete
 pnpm package                                 # digbly-vscode-0.1.0.vsix
 
 cd ~/projects/project-builder/apps/api
@@ -313,3 +318,55 @@ cd ~/projects/project-builder/apps/api
   tests/test_migrations.py::test_vscode_oauth_client_migration_keeps_an_existing_row \
   tests/test_oauth.py::test_vscode_client_authorizes_and_exchanges_a_code -q
 ```
+
+
+## Code review and hardening (2026-12-22)
+
+A five-axis review (correctness, readability, architecture, security, performance) was run on the
+MVP with three independent reviewers (`review-core`, `review-host`, `review-ui`) plus a lead pass;
+all Critical and Required findings were fixed and covered by focused regression tests. Summary:
+
+- **Controller lifecycle**: Stop while an approval/question card is pending no longer deadlocks
+  (pending promises are settled deny/skip on abort/cancel/timeout and on loop end); sign-in can be
+  cancelled and late completions cannot persist tokens; deleting the active conversation mid-turn
+  cannot resurrect the file; queued prompts during compaction or a conversation switch drain when
+  idle; conversation selection no longer races with Send; conversation saves are serialized and
+  the in-memory list is updated from the save snapshot instead of re-parsing every transcript;
+  revoked sessions update the UI; transient outages keep tokens; rotated refresh tokens from
+  another window are adopted; context usage is measured on the fitted request.
+- **Auth/OAuth**: loopback callback validates `state` before writing any page, validated
+  `access_denied`/missing-code redirects show a neutral error page; token exchange has a 30 s
+  timeout, aborts on cancel, and uses OAuth `error_description`; sign-out clears local tokens first
+  and revokes with a 5 s cap.
+- **Agent core**: approval gate is fail-closed on unparseable shell syntax and unknown paths; only
+  `write`/`edit` reset the repeat guard; `/compact` caps the summarized span to the request budget;
+  `read` uses a bounded handle read and caps explicit `end_line`; `edit` retries CRLF-normalized
+  text; `grep` supports brace/path `include` globs and evaluates regexes in a worker with a 2 s
+  batch deadline and cancellation; tool execution refuses to start after Stop and background jobs
+  do not start for aborted calls; `web_fetch` pins each hop to the validated DNS address (closing
+  DNS rebinding), maps IPv4-mapped IPv6 forms, and reports stop/timeout clearly; context fitter
+  keeps one merged removal note; conversation parser validates messages and repairs tool-call
+  pairing; spill files older than 7 days are pruned; shell resolution is shared by foreground,
+  background and the prompt; job-kill wake listeners are removed.
+- **Webview**: `@file` mention popup stays open while a query is in flight, caches replies by query
+  and cannot be overwritten by a stale reply; local transcript IDs are retained when a snapshot
+  appends items (thinking toggle/scroll state survives the next message); transcript rows are
+  memoized; permission segments wrap in narrow sidebars and long locales; `document.documentElement.lang`
+  follows the UI locale; approval card warns about `uninspectable_command`; question options are
+  deduplicated; `/compact` with attachment chips sends normally; Markdown images are restricted to
+  inline `data:image` (remote images render as alt text, `data:` never becomes a clickable link)
+  and CSP no longer allows remote `https:` images; mention textarea exposes combobox/listbox ARIA.
+- **Docs/deps**: repository metadata and packaging base URLs point at
+  `digbly/vscode-chat-agent`; backend migration renamed to `0077_seed_vscode_oauth_client` on top
+  of the current chain (`0076_mcp_catalog_icons`) after rebasing onto `origin/master`; README and
+  env docs updated; CI token permissions restricted to `contents: read`.
+
+Deferred / follow-ups (not blocking the MVP): split the ~1.9k-line `ChatController` into
+`TurnRunner` + `PendingPromptBroker` with injectable VS Code/clock seams and add controller-level
+tests; split `Composer.tsx`/`Transcript.tsx`/`PendingPrompts.tsx` into smaller components; extract
+duplicated helpers (`describeError`, `groupMessages`, `cloneMessage` vs `cloneMessages`, `isInside`)
+into shared modules; manual F5 QA for pointer/keyboard/clipboard/scroll interactions in real VS
+Code; add `@media (forced-colors: active)` coverage beyond the added focus/selected rules; review
+video/`ask_user_question` output bounds (both are bounded by their own limits rather than the
+24k window); consider a full tokenizer-based shell parser or OS sandbox for stronger command
+containment.

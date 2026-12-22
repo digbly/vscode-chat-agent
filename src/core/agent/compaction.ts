@@ -30,6 +30,7 @@ export const SUMMARY_INSTRUCTION =
 
 export type CompactionErrorCode =
   | "not_enough_history"
+  | "span_too_large"
   | "summary_too_large"
   | "empty_summary"
   | "cancelled"
@@ -52,6 +53,13 @@ export interface CompactMessagesOptions {
   signal: AbortSignal;
   keepRecentGroups?: number;
   reasoningLevel?: string;
+  /**
+   * Request budget (tokens) for the summarization call. When given, the span is
+   * capped at a group boundary so the summary request itself fits the model
+   * window; the uncapped remainder stays verbatim and a later `/compact` can
+   * summarize it. Omit to summarize the whole span (unit tests).
+   */
+  budgetTokens?: number;
 }
 
 /** Return the checkpoint message text for a summary. */
@@ -131,6 +139,7 @@ function isCheckpoint(message: ModelMessage | undefined): boolean {
  *
  * Throws `CompactionError` with a readable reason:
  * - `not_enough_history`: fewer than `keepRecentGroups` groups after a user boundary;
+ * - `span_too_large`: the oldest span does not fit one summarization request;
  * - `summary_too_large`: the summary is not at least half the size it replaces;
  * - `empty_summary`: the model returned no summary text;
  * - `cancelled` / `failed`: the summarization request was stopped or failed.
@@ -157,8 +166,31 @@ export async function compactMessages(options: CompactMessagesOptions): Promise<
   if (tailStart <= pinned || groups.length - tailStart < 2) {
     throw new CompactionError("there is not enough history to compact yet", "not_enough_history");
   }
+  // Cap the summarized span so the summary request fits the budget. The
+  // remainder stays in the retained tail for a later compaction.
+  let spanEnd = tailStart;
+  const instructionTokens = estimateTextTokens(SUMMARY_INSTRUCTION) + MESSAGE_OVERHEAD_TOKENS;
+  if (options.budgetTokens !== undefined && Number.isFinite(options.budgetTokens)) {
+    const cap = Math.max(1, options.budgetTokens) - instructionTokens;
+    let used = 0;
+    spanEnd = pinned;
+    for (let index = pinned; index < tailStart; index += 1) {
+      const tokens = estimateRequestTokens(groups[index]!.flat());
+      if (used + tokens > cap) {
+        break;
+      }
+      used += tokens;
+      spanEnd = index + 1;
+    }
+    if (spanEnd === pinned) {
+      throw new CompactionError(
+        "the history to compact is too large for one summary request; try again in a new conversation",
+        "span_too_large",
+      );
+    }
+  }
   // Never compact a lone checkpoint with nothing older around it.
-  const spanGroups = groups.slice(pinned, tailStart);
+  const spanGroups = groups.slice(pinned, spanEnd);
   const span = spanGroups.flat();
   if (span.length === 0 || (span.length === 1 && isCheckpoint(span[0]))) {
     throw new CompactionError("there is not enough history to compact yet", "not_enough_history");
@@ -212,7 +244,7 @@ export async function compactMessages(options: CompactMessagesOptions): Promise<
     );
   }
   const leadingSystem = groups.slice(0, pinned).flat();
-  const tail = groups.slice(tailStart).flat();
+  const tail = groups.slice(spanEnd).flat();
   const nextMessages: ModelMessage[] = [...leadingSystem, checkpoint, ...tail];
   const savedTokens = Math.max(0, estimateRequestTokens(span) - estimateRequestTokens([checkpoint]));
   return {

@@ -14,6 +14,5 @@ import { SHELL_TOOLS } from "./shellTools";
 
 export const BUILTIN_TOOLS: ToolSpec[] = [...FILE_TOOLS, ...SEARCH_TOOLS, ...SHELL_TOOLS, ...MISC_TOOLS];
 
-export const BUILTIN_TOOL_NAMES: readonly string[] = BUILTIN_TOOLS.map((tool) => tool.name);
 
 export { FILE_TOOLS, SEARCH_TOOLS, SHELL_TOOLS, MISC_TOOLS };

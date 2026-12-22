@@ -10,6 +10,8 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
+import { commandInvocation } from "./shell";
 
 export const MAX_JOBS_RUNNING = 8;
 export const MAX_JOBS_RETAINED = 20;
@@ -80,14 +82,6 @@ interface InternalJob {
   finalised: boolean;
   /** Cursor advanced by reads that do not pass an explicit cursor. */
   defaultCursor: number;
-}
-
-function shellInvocation(command: string): { file: string; args: string[] } {
-  if (process.platform === "win32") {
-    return { file: "cmd.exe", args: ["/d", "/s", "/c", command] };
-  }
-  const shell = process.env.SHELL && /(?:^|\/)(?:ba|z)?sh$/.test(process.env.SHELL) ? process.env.SHELL : "/bin/bash";
-  return { file: shell, args: ["-lc", command] };
 }
 
 export class JobRegistry {
@@ -216,7 +210,7 @@ export class JobRegistry {
       );
     }
     const id = `job-${randomUUID().slice(0, 8)}`;
-    const { file, args } = shellInvocation(command);
+    const { file, args } = commandInvocation(command);
     const startedAt = Date.now();
     let child: ChildProcess;
     try {
@@ -256,16 +250,25 @@ export class JobRegistry {
     };
     this.jobs.set(id, job);
 
-    const onData = (data: Buffer | string) => {
-      this.append(job, typeof data === "string" ? data : data.toString("utf8"));
+    // Decode each pipe with its own incremental decoder so a multi-byte UTF-8
+    // character split across chunks is not corrupted.
+    const stdoutDecoder = new StringDecoder("utf8");
+    const stderrDecoder = new StringDecoder("utf8");
+    const onStdout = (data: Buffer | string) => {
+      this.append(job, typeof data === "string" ? data : stdoutDecoder.write(data));
     };
-    child.stdout?.on("data", onData);
-    child.stderr?.on("data", onData);
+    const onStderr = (data: Buffer | string) => {
+      this.append(job, typeof data === "string" ? data : stderrDecoder.write(data));
+    };
+    child.stdout?.on("data", onStdout);
+    child.stderr?.on("data", onStderr);
     child.on("error", (error) => {
       this.append(job, `\n[process error] ${error.message}\n`);
       this.finalise(job, "failed", null, null);
     });
     child.on("close", (code, signal) => {
+      this.append(job, stdoutDecoder.end());
+      this.append(job, stderrDecoder.end());
       if (job.snapshot.status === "killed") {
         this.finalise(job, "killed", code, signal ?? null);
       } else {
@@ -406,14 +409,17 @@ export class JobRegistry {
       const timer = setTimeout(() => resolve(false), grace);
       timer.unref?.();
       job.killTimer = timer;
-      job.waiters.add(() => {
+      const wake = () => {
         if (job.finalised) {
           clearTimeout(timer);
+          job.waiters.delete(wake);
           resolve(true);
         }
-      });
+      };
+      job.waiters.add(wake);
       child.once("close", () => {
         clearTimeout(timer);
+        job.waiters.delete(wake);
         resolve(true);
       });
     });

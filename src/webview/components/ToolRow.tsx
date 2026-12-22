@@ -4,7 +4,7 @@
  * `present` results surface Open buttons without expanding the row.
  */
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState , memo } from "react";
 
 import { t } from "../../i18n";
 import type { ToolTranscriptItem, ToolStatus } from "../../shared/types";
@@ -51,7 +51,7 @@ export interface ToolRowProps {
   post: PostMessage;
 }
 
-export function ToolRow({ item, locale, post }: ToolRowProps) {
+function ToolRowBase({ item, locale, post }: ToolRowProps) {
   const bodyId = useId();
   const [open, setOpen] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -177,3 +177,6 @@ export function ToolRow({ item, locale, post }: ToolRowProps) {
     </div>
   );
 }
+
+/** Rows are keyed by call id and stable across streaming deltas. */
+export const ToolRow = memo(ToolRowBase);

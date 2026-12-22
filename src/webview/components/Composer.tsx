@@ -34,15 +34,9 @@ const MAX_ATTACHMENTS = 5;
 const MENTION_DEBOUNCE_MS = 60;
 const ATTACHMENT_HINT_MS = 3500;
 
-export interface FileMatch {
-  query: string;
-  files: string[];
-}
-
 export interface ComposerHandle {
   /** Replace the composer text with a suggestion and focus the caret at the end. */
   fill(text: string): void;
-  focus(): void;
 }
 
 export interface ComposerProps {
@@ -52,7 +46,8 @@ export interface ComposerProps {
   busy: boolean;
   queuedCount: number;
   pendingPrompt: PendingPrompt | null;
-  fileMatches: FileMatch | null;
+  /** `@file` match lists keyed by the query that produced them. */
+  fileCache: Record<string, string[]>;
 }
 
 interface MentionState {
@@ -93,7 +88,7 @@ export function Composer({
   busy,
   queuedCount,
   pendingPrompt,
-  fileMatches,
+  fileCache,
 }: ComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -107,10 +102,14 @@ export function Composer({
   const [activeIndex, setActiveIndex] = useState(0);
   const [focused, setFocused] = useState(false);
   const [limitHint, setLimitHint] = useState(false);
+  const [lastFiles, setLastFiles] = useState<string[]>([]);
 
-  const results = mention && fileMatches && fileMatches.query === mention.query ? fileMatches.files : null;
-  const matches = results ?? [];
-  const popupOpen = mention !== null && !dismissed && focused && results !== null;
+  const cached = mention ? fileCache[mention.query] : undefined;
+  const hasCurrentResults = cached !== undefined;
+  const matches = cached ?? lastFiles;
+  // The popup stays open while a mention is active; keyboard navigation and
+  // the list survive each keystroke while the debounced query is in flight.
+  const popupOpen = mention !== null && !dismissed && focused;
   const safeActiveIndex = matches.length > 0 ? Math.min(Math.max(activeIndex, 0), matches.length - 1) : 0;
   const promptPending = pendingPrompt !== null;
 
@@ -155,6 +154,14 @@ export function Composer({
   useEffect(() => {
     setActiveIndex(0);
   }, [queryKey]);
+
+  // Remember the most recent resolved list so the popup shows it (instead of
+  // closing) while the next query's reply is still in flight.
+  useEffect(() => {
+    if (cached !== undefined) {
+      setLastFiles(cached);
+    }
+  }, [cached]);
 
   // Keep the active option visible inside the popup.
   useLayoutEffect(() => {
@@ -286,7 +293,7 @@ export function Composer({
     if (!trimmed && attachments.length === 0) {
       return;
     }
-    if (trimmed === "/compact") {
+    if (trimmed === "/compact" && attachments.length === 0) {
       post({ type: "compact" });
       resetComposer();
       return;
@@ -380,9 +387,6 @@ export function Composer({
           }
         });
       },
-      focus() {
-        textareaRef.current?.focus();
-      },
     }),
     [],
   );
@@ -398,9 +402,17 @@ export function Composer({
   return (
     <div className="composer-wrap">
       {popupOpen ? (
-        <div className="mention-popup" ref={listRef} role="listbox" aria-label={t(locale, "Files")}>
+        <div
+          className="mention-popup"
+          id="digbly-mention-listbox"
+          ref={listRef}
+          role="listbox"
+          aria-label={t(locale, "Files")}
+        >
           {matches.length === 0 ? (
-            <div className="mention-empty">{t(locale, "No files match")}</div>
+            <div className="mention-empty">
+              {hasCurrentResults ? t(locale, "No files match") : t(locale, "Loading…")}
+            </div>
           ) : (
             matches.map((file, index) => {
               const { dir, base } = splitPath(file);
@@ -408,6 +420,7 @@ export function Composer({
               return (
                 <div
                   key={file}
+                  id={`digbly-mention-option-${index}`}
                   role="option"
                   aria-selected={active}
                   data-active={active ? "true" : undefined}
@@ -475,6 +488,13 @@ export function Composer({
             value={draft}
             placeholder={placeholder}
             aria-label={t(locale, "Message")}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={popupOpen}
+            aria-controls={popupOpen ? "digbly-mention-listbox" : undefined}
+            aria-activedescendant={
+              popupOpen && matches.length > 0 ? `digbly-mention-option-${safeActiveIndex}` : undefined
+            }
             onChange={handleChange}
             onKeyDown={handleKeyDown}
             onSelect={handleCaret}

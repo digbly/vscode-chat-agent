@@ -47,6 +47,44 @@ function conversationTurns(count: number): ModelMessage[] {
 }
 
 describe("compactMessages", () => {
+  it("caps the summarized span to the request budget so /compact works over budget", async () => {
+    const messages = conversationTurns(8);
+    const gateway = new SummaryGateway(["Short summary of earlier work."]);
+    const budgetTokens = 700;
+    const result = await compactMessages({
+      gateway,
+      model: "test-model",
+      messages,
+      signal: new AbortController().signal,
+      keepRecentGroups: 2,
+      budgetTokens,
+    });
+    const request = gateway.requests[0]!;
+    expect(estimateRequestTokens(request.messages)).toBeLessThanOrEqual(budgetTokens);
+    // Only the oldest span that fits was summarized; the rest stays verbatim.
+    expect(result.compactedTurns).toBeLessThan(conversationTurns(8).length);
+    expect(result.messages[0]!.role).toBe("user");
+    expect(String(result.messages[0]!.content).startsWith(COMPACTION_HEADING)).toBe(true);
+    // The uncapped part of the old span is still present after the checkpoint.
+    expect(result.messages.length).toBeGreaterThan(2);
+  });
+
+  it("fails with span_too_large when even the oldest span exceeds the budget", async () => {
+    const messages = conversationTurns(8);
+    const gateway = new SummaryGateway(["Short summary."]);
+    await expect(
+      compactMessages({
+        gateway,
+        model: "test-model",
+        messages,
+        signal: new AbortController().signal,
+        keepRecentGroups: 2,
+        budgetTokens: 30,
+      }),
+    ).rejects.toMatchObject({ code: "span_too_large" });
+    expect(gateway.requests).toHaveLength(0);
+  });
+
   it("replaces the oldest groups with a checkpoint and keeps the recent tail", async () => {
     const messages = conversationTurns(6);
     const snapshot = JSON.stringify(messages);

@@ -9,8 +9,11 @@
  */
 
 import { lookup } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import { isIP } from "node:net";
 import { stat } from "node:fs/promises";
+import type { Readable } from "node:stream";
 
 import type { TodoItem } from "../../../shared/types";
 import type { ToolOutcome, ToolSpec } from "../types";
@@ -18,7 +21,6 @@ import {
   ToolArgumentError,
   ToolPermissionError,
   optionalBoolean,
-  optionalString,
   requireString,
   resolveAuthorizedPath,
 } from "./paths";
@@ -110,7 +112,7 @@ export async function runAskUser(args: Record<string, unknown>, ctx: Parameters<
         cleaned.push(option.trim().slice(0, 200));
       }
       if (cleaned.length > 0) {
-        options = cleaned;
+        options = [...new Set(cleaned)];
       }
     }
     const multiple = optionalBoolean(args, "multiple") ?? false;
@@ -189,38 +191,131 @@ export async function runPresent(args: Record<string, unknown>, ctx: Parameters<
 // web_fetch
 // ---------------------------------------------------------------------------
 
-function ipv4IsPrivate(address: string): boolean {
+function ipv4Bytes(address: string): number[] | null {
   const parts = address.split(".").map((part) => Number(part));
   if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
+    return null;
+  }
+  return parts;
+}
+
+function ipv4IsPrivate(address: string): boolean {
+  const bytes = ipv4Bytes(address);
+  if (!bytes) {
     return true;
   }
-  const [a = 0, b = 0] = parts;
+  const [a = 0, b = 0] = bytes;
   if (a === 0 || a === 10 || a === 127) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return true;
+  if (a === 192 && b === 0 && (bytes[2] === 0 || bytes[2] === 2)) return true;
   if (a === 192 && b === 168) return true;
   if (a === 198 && (b === 18 || b === 19)) return true;
-  if (a === 198 && b === 51 && parts[2] === 100) return true;
-  if (a === 203 && b === 0 && parts[2] === 113) return true;
+  if (a === 198 && b === 51 && bytes[2] === 100) return true;
+  if (a === 203 && b === 0 && bytes[2] === 113) return true;
   if (a >= 224) return true;
   return false;
 }
 
-function ipv6IsPrivate(address: string): boolean {
-  const lower = address.toLowerCase().split("%")[0] ?? "";
-  if (lower === "::" || lower === "::1") return true;
-  // IPv4-mapped / compatible forms: ::ffff:a.b.c.d
-  const mapped = lower.match(/(?:::ffff:|::)(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped && mapped[1]) {
-    return ipv4IsPrivate(mapped[1]);
+/** Expand an IPv6 literal into eight 16-bit groups; `null` when malformed. */
+function ipv6Groups(input: string): number[] | null {
+  let address = (input.toLowerCase().split("%")[0] ?? "").trim();
+  if (!address) {
+    return null;
   }
-  if (/^f[cd][0-9a-f]{0,2}:/.test(lower)) return true; // fc00::/7 unique local
-  if (/^fe[89ab][0-9a-f]?:/.test(lower)) return true; // fe80::/10 link-local
-  if (/^ff[0-9a-f]{2}:/.test(lower)) return true; // multicast
-  if (lower.startsWith("2001:db8:") || lower === "2001:db8::") return true;
-  if (lower.startsWith("64:ff9b:") || lower.startsWith("100::")) return true;
+  // Dotted IPv4 tail (::ffff:127.0.0.1) becomes two hex groups.
+  const lastColon = address.lastIndexOf(":");
+  if (lastColon !== -1 && address.slice(lastColon + 1).includes(".")) {
+    const bytes = ipv4Bytes(address.slice(lastColon + 1));
+    if (!bytes) {
+      return null;
+    }
+    const high = ((bytes[0] ?? 0) << 8) | (bytes[1] ?? 0);
+    const low = ((bytes[2] ?? 0) << 8) | (bytes[3] ?? 0);
+    address = `${address.slice(0, lastColon + 1)}${high.toString(16)}:${low.toString(16)}`;
+  }
+  const doubleColon = address.indexOf("::");
+  let head: string[];
+  let tail: string[];
+  if (doubleColon !== -1) {
+    if (address.indexOf("::", doubleColon + 2) !== -1) {
+      return null;
+    }
+    const headPart = address.slice(0, doubleColon);
+    const tailPart = address.slice(doubleColon + 2);
+    head = headPart ? headPart.split(":") : [];
+    tail = tailPart ? tailPart.split(":") : [];
+    if (head.length + tail.length > 7) {
+      return null;
+    }
+  } else {
+    head = address.split(":");
+    tail = [];
+    if (head.length !== 8) {
+      return null;
+    }
+  }
+  const padded = [
+    ...head,
+    ...Array.from({ length: 8 - head.length - tail.length }, () => "0"),
+    ...tail,
+  ];
+  if (padded.length !== 8) {
+    return null;
+  }
+  const groups = padded.map((part) => (/^[0-9a-f]{1,4}$/.test(part) ? Number.parseInt(part, 16) : NaN));
+  if (groups.some((group) => !Number.isFinite(group))) {
+    return null;
+  }
+  return groups;
+}
+
+function ipv4FromGroups(high: number, low: number): string {
+  return `${(high >> 8) & 0xff}.${high & 0xff}.${(low >> 8) & 0xff}.${low & 0xff}`;
+}
+
+function ipv6IsPrivate(groups: number[]): boolean {
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = groups;
+  const upperZero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0;
+  if (upperZero && g5 === 0 && g6 === 0 && (g7 === 0 || g7 === 1)) {
+    return true; // :: unspecified, ::1 loopback
+  }
+  // IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96, deprecated).
+  if (upperZero && g5 === 0xffff) {
+    return ipv4IsPrivate(ipv4FromGroups(g6, g7));
+  }
+  if (upperZero && g5 === 0) {
+    return ipv4IsPrivate(ipv4FromGroups(g6, g7));
+  }
+  // IPv4-translated ::ffff:0:0:0/96 and NAT64 64:ff9b::/96.
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) {
+    return ipv4IsPrivate(ipv4FromGroups(g6, g7));
+  }
+  if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+    return ipv4IsPrivate(ipv4FromGroups(g6, g7));
+  }
+  if ((g0 & 0xfe00) === 0xfc00) {
+    return true; // fc00::/7 unique local
+  }
+  if ((g0 & 0xffc0) === 0xfe80) {
+    return true; // fe80::/10 link-local
+  }
+  if ((g0 & 0xffc0) === 0xfec0) {
+    return true; // fec0::/10 deprecated site-local
+  }
+  if ((g0 & 0xff00) === 0xff00) {
+    return true; // ff00::/8 multicast
+  }
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) {
+    return true; // 100::/64 discard-only
+  }
+  if (g0 === 0x2001 && g1 === 0x0db8) {
+    return true; // 2001:db8::/32 documentation
+  }
+  if (g0 === 0x2002) {
+    return ipv4IsPrivate(ipv4FromGroups(g1, g2)); // 6to4 embeds IPv4
+  }
   return false;
 }
 
@@ -232,7 +327,8 @@ export function isPrivateAddress(address: string): boolean {
     return ipv4IsPrivate(cleaned);
   }
   if (family === 6) {
-    return ipv6IsPrivate(cleaned);
+    const groups = ipv6Groups(cleaned);
+    return groups === null ? true : ipv6IsPrivate(groups);
   }
   return true;
 }
@@ -307,6 +403,49 @@ export async function validateFetchUrl(rawUrl: string, allowPrivate: boolean): P
   return url;
 }
 
+export interface PinnedAddress {
+  address: string;
+  family: number;
+}
+
+/**
+ * Resolve the address the request will connect to, once. The connection is
+ * pinned to this result so a second DNS answer cannot redirect it to a private
+ * address (DNS rebinding); redirects re-run this check per hop.
+ */
+export async function resolvePinnedAddress(url: URL, allowPrivate: boolean): Promise<PinnedAddress> {
+  const rawHost = url.hostname.replace(/^\[|\]$/g, "");
+  const literal = isIP(rawHost);
+  if (literal) {
+    if (isPrivateAddress(rawHost) && !allowPrivate) {
+      throw new WebPolicyError(
+        `web_fetch refused the local or private address "${rawHost}". Enable "Allow web_fetch to reach private and localhost addresses" in Digbly settings to fetch it.`,
+      );
+    }
+    return { address: rawHost, family: literal };
+  }
+  let addresses: { address: string; family: number }[];
+  try {
+    addresses = await lookup(rawHost, { all: true, verbatim: true });
+  } catch (error) {
+    throw new WebPolicyError(`Could not resolve "${rawHost}": ${describeError(error)}`);
+  }
+  if (addresses.length === 0) {
+    throw new WebPolicyError(`Could not resolve "${rawHost}".`);
+  }
+  if (!allowPrivate) {
+    for (const entry of addresses) {
+      if (isPrivateAddress(entry.address)) {
+        throw new WebPolicyError(
+          `web_fetch refused "${rawHost}" because it resolves to the private address ${entry.address}. Enable private fetching in Digbly settings to allow it.`,
+        );
+      }
+    }
+  }
+  const first = addresses[0]!;
+  return { address: first.address, family: first.family };
+}
+
 function decodeEntities(text: string): string {
   const named: Record<string, string> = {
     amp: "&",
@@ -360,47 +499,112 @@ function stripControlChars(text: string): string {
   return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
 }
 
-async function readBodyLimited(response: Response, maxBytes: number): Promise<{ text: string; truncated: boolean }> {
-  const body = response.body;
-  if (!body) {
-    return { text: "", truncated: false };
+function singleHeader(
+  headers: http.IncomingHttpHeaders,
+  name: string,
+): string | undefined {
+  const value = headers[name.toLowerCase()];
+  if (Array.isArray(value)) {
+    return value[0];
   }
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
+  return typeof value === "string" ? value : undefined;
+}
+
+interface PinnedResponse {
+  status: number;
+  statusText: string;
+  headers: http.IncomingHttpHeaders;
+  stream: Readable;
+}
+
+/**
+ * Issue one GET against the already-pinned address while keeping the URL's
+ * Host header and TLS SNI/certificate host. This closes the DNS-rebinding gap
+ * between validating a hostname and connecting to it.
+ */
+function requestPinned(
+  url: URL,
+  pinned: PinnedAddress,
+  signal: AbortSignal,
+  headers: Record<string, string>,
+): Promise<PinnedResponse> {
+  return new Promise<PinnedResponse>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(Object.assign(new Error("The fetch was stopped."), { code: "aborted" }));
+      return;
+    }
+    const httpsUrl = url.protocol === "https:";
+    const port = url.port ? Number(url.port) : httpsUrl ? 443 : 80;
+    const path = `${url.pathname}${url.search}`;
+    const requestHeaders = { ...headers, Host: url.host };
+    const common = {
+      host: pinned.address,
+      port,
+      path,
+      method: "GET" as const,
+      family: pinned.family,
+      headers: requestHeaders,
+      signal,
+    };
+    const onResponse = (response: http.IncomingMessage) => {
+      resolve({
+        status: response.statusCode ?? 0,
+        statusText: response.statusMessage ?? "",
+        headers: response.headers,
+        stream: response,
+      });
+    };
+    const request = httpsUrl
+      ? https.request(
+          {
+            ...common,
+            // SNI/cert verification uses the original hostname, not the pinned
+            // IP; IP-literal hosts verify against the IP itself.
+            ...(isIP(url.hostname.replace(/^\[|\]$/g, "")) ? {} : { servername: url.hostname }),
+          },
+          onResponse,
+        )
+      : http.request(common, onResponse);
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+async function readStreamLimited(
+  stream: Readable,
+  signal: AbortSignal,
+  maxBytes: number,
+): Promise<{ text: string; truncated: boolean }> {
+  const chunks: Buffer[] = [];
   let total = 0;
   let truncated = false;
+  const onAbort = () => {
+    stream.destroy(Object.assign(new Error("The fetch was stopped."), { code: "aborted" }));
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      if (!value) {
-        continue;
-      }
-      if (total + value.byteLength > maxBytes) {
+    for await (const chunk of stream) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+      if (total + buffer.length > maxBytes) {
         const room = maxBytes - total;
         if (room > 0) {
-          chunks.push(value.subarray(0, room));
+          chunks.push(buffer.subarray(0, room));
           total += room;
         }
         truncated = true;
         break;
       }
-      chunks.push(value);
-      total += value.byteLength;
+      chunks.push(buffer);
+      total += buffer.length;
+      if (signal.aborted) {
+        break;
+      }
     }
   } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock?.();
+    signal.removeEventListener("abort", onAbort);
+    stream.destroy();
   }
-  const combined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { text: new TextDecoder("utf-8").decode(combined), truncated };
+  return { text: new TextDecoder("utf-8").decode(Buffer.concat(chunks, total)), truncated };
 }
 
 export async function runWebFetch(args: Record<string, unknown>, ctx: Parameters<ToolSpec["execute"]>[1]): Promise<ToolOutcome> {
@@ -409,8 +613,10 @@ export async function runWebFetch(args: Record<string, unknown>, ctx: Parameters
     return toolError("'url' must be a non-empty string.");
   }
   let currentUrl: URL;
+  let pinned: PinnedAddress;
   try {
     currentUrl = await validateFetchUrl(rawUrl, ctx.allowPrivateFetch);
+    pinned = await resolvePinnedAddress(currentUrl, ctx.allowPrivateFetch);
   } catch (error) {
     if (error instanceof WebPolicyError) {
       return toolError(error.message);
@@ -426,23 +632,17 @@ export async function runWebFetch(args: Record<string, unknown>, ctx: Parameters
   } else {
     ctx.signal.addEventListener("abort", onAbort, { once: true });
   }
+  const requestHeaders = {
+    Accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8",
+    "User-Agent": "Digbly-VSCode/0.1 (+https://digbly.com)",
+  };
   try {
-    let response: Response | null = null;
+    let response: PinnedResponse | null = null;
     let redirects = 0;
-    const visited: string[] = [];
     for (;;) {
-      visited.push(currentUrl.toString());
-      let nextResponse: Response;
+      let nextResponse: PinnedResponse;
       try {
-        nextResponse = await fetch(currentUrl, {
-          method: "GET",
-          redirect: "manual",
-          signal: timeoutController.signal,
-          headers: {
-            Accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8",
-            "User-Agent": "Digbly-VSCode/0.1 (+https://digbly.com)",
-          },
-        });
+        nextResponse = await requestPinned(currentUrl, pinned, timeoutController.signal, requestHeaders);
       } catch (error) {
         if (ctx.signal.aborted) {
           return toolError("The fetch was stopped.");
@@ -453,8 +653,8 @@ export async function runWebFetch(args: Record<string, unknown>, ctx: Parameters
         return toolError(`The fetch failed: ${describeError(error)}`);
       }
       if ([301, 302, 303, 307, 308].includes(nextResponse.status)) {
-        const location = nextResponse.headers.get("location");
-        await nextResponse.body?.cancel().catch(() => undefined);
+        const location = singleHeader(nextResponse.headers, "location");
+        nextResponse.stream.destroy();
         if (!location) {
           return toolError(`HTTP ${nextResponse.status} redirect without a Location header.`);
         }
@@ -470,6 +670,7 @@ export async function runWebFetch(args: Record<string, unknown>, ctx: Parameters
         }
         try {
           currentUrl = await validateFetchUrl(target.toString(), ctx.allowPrivateFetch);
+          pinned = await resolvePinnedAddress(currentUrl, ctx.allowPrivateFetch);
         } catch (error) {
           if (error instanceof WebPolicyError) {
             return toolError(`Redirect blocked: ${error.message}`);
@@ -484,8 +685,12 @@ export async function runWebFetch(args: Record<string, unknown>, ctx: Parameters
     if (!response) {
       return toolError("The fetch did not return a response.");
     }
-    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
-    const { text: rawBody, truncated } = await readBodyLimited(response, MAX_FETCH_BODY_BYTES);
+    const contentType = (singleHeader(response.headers, "content-type") ?? "").toLowerCase();
+    const { text: rawBody, truncated } = await readStreamLimited(
+      response.stream,
+      timeoutController.signal,
+      MAX_FETCH_BODY_BYTES,
+    );
     let bodyText: string;
     if (contentType.includes("text/html") || contentType.includes("application/xhtml")) {
       bodyText = htmlToText(rawBody);
@@ -502,12 +707,11 @@ export async function runWebFetch(args: Record<string, unknown>, ctx: Parameters
     if (bodyText.length > MAX_FETCH_CHARS) {
       bodyText = `${bodyText.slice(0, MAX_FETCH_CHARS)}\n…[content truncated]`;
     }
+    const ok = response.status >= 200 && response.status < 300;
     const header = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}\nURL: ${currentUrl.toString()}\nContent-Type: ${contentType || "unknown"}\n`;
-    const body = bodyText.trim()
-      ? bodyText
-      : "(empty body)";
+    const body = bodyText.trim() ? bodyText : "(empty body)";
     const suffix = truncated ? "\n…[body truncated at the 2 MB fetch limit]" : "";
-    if (!response.ok) {
+    if (!ok) {
       const snippet = body.length > MAX_FETCH_OUTPUT_CHARS ? `${body.slice(0, MAX_FETCH_OUTPUT_CHARS)}…` : body;
       return { ok: false, output: `${header}\n${snippet}${suffix}`, meta: { status: response.status, url: currentUrl.toString() } };
     }
@@ -517,7 +721,13 @@ export async function runWebFetch(args: Record<string, unknown>, ctx: Parameters
       meta: { status: response.status, url: currentUrl.toString(), redirects },
     };
   } catch (error) {
-    return toolError(describeError(error));
+    if (ctx.signal.aborted) {
+      return toolError("The fetch was stopped.");
+    }
+    if (timeoutController.signal.aborted) {
+      return toolError(`The fetch timed out after ${FETCH_TIMEOUT_MS / 1000} seconds.`);
+    }
+    return toolError(`The fetch failed: ${describeError(error)}`);
   } finally {
     clearTimeout(timer);
     ctx.signal.removeEventListener("abort", onAbort);
@@ -626,5 +836,3 @@ export const MISC_TOOLS: ToolSpec[] = [
     execute: runWebFetch,
   },
 ];
-
-export { optionalString as _optionalString };

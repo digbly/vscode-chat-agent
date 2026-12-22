@@ -28,6 +28,51 @@ const toolCallTurn = (id: string, content: string): ModelMessage[] => [
   toolResult(id, content),
 ];
 
+describe("removal note retention", () => {
+  it("keeps a single merged removal note across repeated trims and pins the checkpoint", () => {
+    const policy = resolveContextPolicy({
+      windowTokens: 2_000,
+      outputTokens: 200,
+      headroomTokens: 0,
+      thresholdRatio: 0.8,
+      retainRatio: 0.16,
+    });
+    const messages: ModelMessage[] = [{ role: "system", content: "system prompt" }];
+    messages.push({ role: "user", content: `${COMPACTION_HEADING}\n\nprevious summary` });
+    for (let index = 0; index < 20; index += 1) {
+      messages.push({ role: "user", content: `turn ${index} ${"detail ".repeat(60)}` });
+      messages.push({ role: "assistant", content: `answer ${index} ${"result ".repeat(60)}` });
+    }
+    const notePattern = /^\[\d+ earlier messages were removed/;
+    const first = fitMessages(messages, policy, { pinnedPrefixes: [COMPACTION_HEADING] });
+    const firstNotes = first.filter(
+      (message) => message.role === "user" && typeof message.content === "string" && notePattern.test(message.content),
+    );
+    expect(firstNotes).toHaveLength(1);
+    // System, removal note, then the pinned checkpoint.
+    expect(first[0]?.role).toBe("system");
+    expect(notePattern.test(String(first[1]?.content))).toBe(true);
+    expect(String(first[2]?.content).startsWith(COMPACTION_HEADING)).toBe(true);
+
+    const secondInput: ModelMessage[] = [...first, { role: "user", content: `turn 20 ${"detail ".repeat(60)}` }];
+    const second = fitMessages(secondInput, policy, { pinnedPrefixes: [COMPACTION_HEADING] });
+    const secondNotes = second.filter(
+      (message) => message.role === "user" && typeof message.content === "string" && notePattern.test(message.content),
+    );
+    expect(secondNotes).toHaveLength(1);
+    expect(second[1]?.role).toBe("user");
+    expect(notePattern.test(String(second[1]?.content))).toBe(true);
+    const checkpointIndex = second.findIndex(
+      (message) => message.role === "user" && typeof message.content === "string" && message.content.startsWith(COMPACTION_HEADING),
+    );
+    expect(checkpointIndex).toBeGreaterThan(1);
+    // Repeated trims merge the counts rather than stacking notes.
+    const count = Number.parseInt(/\[(\d+)/.exec(String(secondNotes[0]!.content))?.[1] ?? "0", 10);
+    const firstCount = Number.parseInt(/\[(\d+)/.exec(String(firstNotes[0]!.content))?.[1] ?? "0", 10);
+    expect(count).toBeGreaterThanOrEqual(firstCount);
+  });
+});
+
 describe("context policy", () => {
   it("resolves defaults and overrides", () => {
     const policy = resolveContextPolicy();

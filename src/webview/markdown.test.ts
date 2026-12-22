@@ -126,3 +126,22 @@ describe("renderMarkdown", () => {
     expect(isSafeLink("data:text/html,hi")).toBe(false);
   });
 });
+
+describe("renderMarkdown images", () => {
+  it("renders inline base64 images but blocks remote images as alt text", () => {
+    const inline = renderMarkdown("![pixel](data:image/png;base64,iVBORw0KGgo=)");
+    expect(inline).toContain("<img");
+    expect(inline).toContain('src="data:image/png;base64,iVBORw0KGgo="');
+    expect(inline).toContain('alt="pixel"');
+
+    const remote = renderMarkdown("![tracker](https://evil.example/pixel.png)");
+    expect(remote).not.toContain("<img");
+    expect(remote).toContain("tracker");
+  });
+
+  it("does not turn data: image URLs into clickable links", () => {
+    const html = renderMarkdown("[click](data:image/png;base64,iVBORw0KGgo=)");
+    expect(html).toContain("<a");
+    expect(html).not.toContain('href="data:');
+  });
+});

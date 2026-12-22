@@ -141,5 +141,8 @@
   "Write file": "파일 쓰기",
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "작업 공간 폴더 안에 쓰고 명령을 실행합니다. 위험하거나 외부 명령은 승인이 필요합니다.",
   "Your AI coding agent, right inside VS Code.": "VS Code 안에서 바로 사용하는 AI 코딩 에이전트.",
-  "Your answer": "답변"
+  "Your answer": "답변",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "압축할 수 없습니다: 이전 기록이 너무 커서 한 번의 요청으로 요약할 수 없습니다. 새 대화를 시작하거나 요약이 저장된 후 다시 압축하세요.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "이 명령은 Digbly가 검사할 수 없는 셸 트릭이나 인라인 코드를 사용합니다. 실행하기 전에 주의 깊게 검토하세요.",
+  "Your Digbly session has expired. Sign in again.": "Digbly 세션이 만료되었습니다. 다시 로그인하세요."
 }
