@@ -52,6 +52,11 @@ export interface CompactMessagesOptions {
   messages: ModelMessage[];
   signal: AbortSignal;
   keepRecentGroups?: number;
+  /**
+   * Keep recent history verbatim within this token budget (DSH-style retention;
+   * used by automatic compaction). Ignored when `keepRecentGroups` is given.
+   */
+  retainTokens?: number;
   reasoningLevel?: string;
   /**
    * Request budget (tokens) for the summarization call. When given, the span is
@@ -156,8 +161,31 @@ export async function compactMessages(options: CompactMessagesOptions): Promise<
   ) {
     pinned += 1;
   }
-  const keep = Math.max(2, options.keepRecentGroups ?? KEEP_RECENT_GROUPS);
-  let tailStart = Math.max(pinned, groups.length - keep);
+  let tailStart: number;
+  if (options.keepRecentGroups !== undefined) {
+    const keep = Math.max(2, options.keepRecentGroups);
+    tailStart = Math.max(pinned, groups.length - keep);
+  } else if (options.retainTokens !== undefined && Number.isFinite(options.retainTokens)) {
+    // Retention by tokens: keep the newest complete user turn(s) while their
+    // estimated size stays within the retention budget (at least 2 groups).
+    const budget = Math.max(1, Math.floor(options.retainTokens));
+    let used = 0;
+    let kept = 0;
+    tailStart = groups.length;
+    while (tailStart > pinned) {
+      const group = groups[tailStart - 1]!;
+      const tokens = estimateRequestTokens(group);
+      if (kept >= 2 && used + tokens > budget) {
+        break;
+      }
+      used += tokens;
+      kept += 1;
+      tailStart -= 1;
+    }
+  } else {
+    const keep = Math.max(2, KEEP_RECENT_GROUPS);
+    tailStart = Math.max(pinned, groups.length - keep);
+  }
   // The retained tail must begin on a user turn so the replaced span never ends
   // in the middle of an assistant/tool exchange.
   while (tailStart > pinned && groups[tailStart]![0]!.role !== "user") {

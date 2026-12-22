@@ -34,6 +34,7 @@
   "Copy answer": "Kopiuj odpowiedź",
   "Copy output": "Kopiuj dane wyjściowe",
   "Could not compact the conversation: {{reason}}": "Nie udało się skompaktować rozmowy: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Nie można skompaktować: starsza historia jest zbyt duża, aby podsumować ją w jednym żądaniu. Rozpocznij nową rozmowę lub skompaktuj ponownie po zapisaniu podsumowania.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Nie udało się skompaktować: podsumowanie nie jest krótsze od historii, którą zastępuje.",
   "Could not open the browser. Copy the link and open it manually.": "Nie udało się otworzyć przeglądarki. Skopiuj link i otwórz go ręcznie.",
   "Could not open the file.": "Nie udało się otworzyć pliku.",
@@ -127,6 +128,7 @@
   "Thinking": "Myślenie",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "To polecenie pasuje do ryzykownego lub destrukcyjnego wzorca. Przejrzyj je dokładnie przed uruchomieniem.",
   "This command runs outside the workspace folder.": "To polecenie działa poza folderem obszaru roboczego.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "To polecenie używa sztuczek powłoki lub kodu wbudowanego, których Digbly nie może sprawdzić. Przejrzyj je dokładnie przed uruchomieniem.",
   "To-do list": "Lista zadań",
   "Type a follow-up to queue it…": "Wpisz wiadomość uzupełniającą, aby dodać ją do kolejki…",
   "Type your answer…": "Wpisz swoją odpowiedź…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Zapisuj w folderze obszaru roboczego i uruchamiaj polecenia; ryzykowne lub zewnętrzne polecenia wymagają zatwierdzenia.",
   "Your AI coding agent, right inside VS Code.": "Twój agent kodowania AI, prosto w VS Code.",
   "Your answer": "Twoja odpowiedź",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Nie można skompaktować: starsza historia jest zbyt duża, aby podsumować ją w jednym żądaniu. Rozpocznij nową rozmowę lub skompaktuj ponownie po zapisaniu podsumowania.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "To polecenie używa sztuczek powłoki lub kodu wbudowanego, których Digbly nie może sprawdzić. Przejrzyj je dokładnie przed uruchomieniem.",
-  "Your Digbly session has expired. Sign in again.": "Twoja sesja Digbly wygasła. Zaloguj się ponownie."
+  "Your Digbly session has expired. Sign in again.": "Twoja sesja Digbly wygasła. Zaloguj się ponownie.",
+  "Compact old history automatically": "Automatycznie kompaktuj starszą historię",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Zanim żądanie wypełni okno kontekstu, starsze tury są podsumowywane, a zbyt duże wyniki narzędzi skracane.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "Automatycznie skompaktowano {{count}} wcześniejszych tur, oszczędzając około {{tokens}} tokenów kontekstu.",
+  "Trimmed {{pruned}} large tool results to free context space.": "Skrócono {{pruned}} dużych wyników narzędzi, aby zwolnić miejsce w kontekście.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "Automatycznie skompaktowano {{count}} wcześniejszych tur i skrócono {{pruned}} dużych wyników narzędzi, oszczędzając około {{tokens}} tokenów kontekstu."
 }

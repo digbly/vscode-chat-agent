@@ -34,6 +34,7 @@
   "Copy answer": "Sao chép câu trả lời",
   "Copy output": "Sao chép đầu ra",
   "Could not compact the conversation: {{reason}}": "Không nén được hội thoại: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Không thể nén: lịch sử cũ quá lớn để tóm tắt trong một yêu cầu. Hãy bắt đầu cuộc trò chuyện mới hoặc nén lại sau khi bản tóm tắt được lưu.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Không nén được: bản tóm tắt không ngắn hơn phần lịch sử được thay.",
   "Could not open the browser. Copy the link and open it manually.": "Không mở được trình duyệt. Hãy sao chép liên kết và mở thủ công.",
   "Could not open the file.": "Không thể mở tệp.",
@@ -127,6 +128,7 @@
   "Thinking": "Suy nghĩ",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "Lệnh này khớp với mẫu rủi ro hoặc phá hoại. Hãy xem xét kỹ trước khi chạy.",
   "This command runs outside the workspace folder.": "Lệnh này chạy ngoài thư mục không gian làm việc.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Lệnh này dùng thủ thuật shell hoặc mã nội tuyến mà Digbly không thể kiểm tra. Hãy xem xét kỹ trước khi chạy.",
   "To-do list": "Danh sách việc",
   "Type a follow-up to queue it…": "Nhập tin nhắn tiếp theo để xếp hàng…",
   "Type your answer…": "Nhập câu trả lời của bạn…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Ghi trong thư mục không gian làm việc và chạy lệnh; lệnh rủi ro hoặc bên ngoài cần phê duyệt.",
   "Your AI coding agent, right inside VS Code.": "Trợ lý lập trình AI của bạn, ngay trong VS Code.",
   "Your answer": "Câu trả lời của bạn",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Không thể nén: lịch sử cũ quá lớn để tóm tắt trong một yêu cầu. Hãy bắt đầu cuộc trò chuyện mới hoặc nén lại sau khi bản tóm tắt được lưu.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Lệnh này dùng thủ thuật shell hoặc mã nội tuyến mà Digbly không thể kiểm tra. Hãy xem xét kỹ trước khi chạy.",
-  "Your Digbly session has expired. Sign in again.": "Phiên Digbly của bạn đã hết hạn. Hãy đăng nhập lại."
+  "Your Digbly session has expired. Sign in again.": "Phiên Digbly của bạn đã hết hạn. Hãy đăng nhập lại.",
+  "Compact old history automatically": "Tự động nén lịch sử cũ",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Trước khi yêu cầu lấp đầy cửa sổ ngữ cảnh, các lượt cũ được tóm tắt và kết quả công cụ quá lớn được cắt bớt.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "Đã tự động nén {{count}} lượt trước đó, tiết kiệm khoảng {{tokens}} token ngữ cảnh.",
+  "Trimmed {{pruned}} large tool results to free context space.": "Đã cắt bớt {{pruned}} kết quả công cụ lớn để giải phóng không gian ngữ cảnh.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "Đã tự động nén {{count}} lượt trước đó và cắt bớt {{pruned}} kết quả công cụ lớn, tiết kiệm khoảng {{tokens}} token ngữ cảnh."
 }

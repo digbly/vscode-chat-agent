@@ -34,6 +34,7 @@
   "Copy answer": "Copiar resposta",
   "Copy output": "Copiar saída",
   "Could not compact the conversation: {{reason}}": "Não foi possível compactar a conversa: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Não foi possível compactar: o histórico mais antigo é grande demais para ser resumido em uma única solicitação. Inicie uma nova conversa ou compacte novamente depois que o resumo for salvo.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Não foi possível compactar: o resumo não é mais curto do que o histórico que substitui.",
   "Could not open the browser. Copy the link and open it manually.": "Não foi possível abrir o navegador. Copie a ligação e abra-a manualmente.",
   "Could not open the file.": "Não foi possível abrir o ficheiro.",
@@ -127,6 +128,7 @@
   "Thinking": "Raciocínio",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "Este comando corresponde a um padrão arriscado ou destrutivo. Reveja-o cuidadosamente antes de o executar.",
   "This command runs outside the workspace folder.": "Este comando é executado fora da pasta do espaço de trabalho.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Este comando usa truques de shell ou código embutido que o Digbly não consegue inspecionar. Revise-o com cuidado antes de executar.",
   "To-do list": "Lista de tarefas",
   "Type a follow-up to queue it…": "Escreva uma mensagem de seguimento para a colocar em fila…",
   "Type your answer…": "Escreva a sua resposta…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Escrever dentro da pasta do espaço de trabalho e executar comandos; comandos arriscados ou externos precisam de aprovação.",
   "Your AI coding agent, right inside VS Code.": "O seu agente de programação com IA, diretamente no VS Code.",
   "Your answer": "A sua resposta",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Não foi possível compactar: o histórico mais antigo é grande demais para ser resumido em uma única solicitação. Inicie uma nova conversa ou compacte novamente depois que o resumo for salvo.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Este comando usa truques de shell ou código embutido que o Digbly não consegue inspecionar. Revise-o com cuidado antes de executar.",
-  "Your Digbly session has expired. Sign in again.": "Sua sessão do Digbly expirou. Faça login novamente."
+  "Your Digbly session has expired. Sign in again.": "Sua sessão do Digbly expirou. Faça login novamente.",
+  "Compact old history automatically": "Compactar automaticamente o histórico antigo",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Antes que uma solicitação preencha a janela de contexto, os turnos mais antigos são resumidos e os resultados de ferramentas muito grandes são cortados.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "Foram compactados automaticamente {{count}} turnos anteriores, economizando cerca de {{tokens}} tokens de contexto.",
+  "Trimmed {{pruned}} large tool results to free context space.": "Foram cortados {{pruned}} resultados grandes de ferramentas para liberar espaço de contexto.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "Foram compactados automaticamente {{count}} turnos anteriores e cortados {{pruned}} resultados grandes de ferramentas, economizando cerca de {{tokens}} tokens de contexto."
 }

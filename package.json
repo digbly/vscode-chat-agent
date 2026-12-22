@@ -176,6 +176,12 @@
           "default": false,
           "description": "Allow web_fetch to reach loopback, private and link-local addresses. Only enable when you trust the content the agent processes.",
           "order": 7
+        },
+        "digbly.autoCompact": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically compact old history when a request would cross the context budget: oversized tool results are trimmed first, then older turns are summarized into a checkpoint. A context-overflow error also triggers one automatic compaction and retry.",
+          "order": 8
         }
       }
     }

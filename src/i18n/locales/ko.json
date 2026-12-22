@@ -34,6 +34,7 @@
   "Copy answer": "답변 복사",
   "Copy output": "출력 복사",
   "Could not compact the conversation: {{reason}}": "대화를 압축할 수 없습니다: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "압축할 수 없습니다: 이전 기록이 너무 커서 한 번의 요청으로 요약할 수 없습니다. 새 대화를 시작하거나 요약이 저장된 후 다시 압축하세요.",
   "Could not compact: the summary is not shorter than the history it replaces.": "압축할 수 없습니다: 요약이 대체하는 기록보다 짧지 않습니다.",
   "Could not open the browser. Copy the link and open it manually.": "브라우저를 열 수 없습니다. 링크를 복사하여 직접 여세요.",
   "Could not open the file.": "파일을 열 수 없습니다.",
@@ -127,6 +128,7 @@
   "Thinking": "생각 중",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "이 명령은 위험하거나 파괴적인 패턴과 일치합니다. 실행하기 전에 신중히 검토하세요.",
   "This command runs outside the workspace folder.": "이 명령은 작업 공간 폴더 밖에서 실행됩니다.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "이 명령은 Digbly가 검사할 수 없는 셸 트릭이나 인라인 코드를 사용합니다. 실행하기 전에 주의 깊게 검토하세요.",
   "To-do list": "할 일 목록",
   "Type a follow-up to queue it…": "후속 메시지를 입력하여 대기열에 추가…",
   "Type your answer…": "답변을 입력하세요…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "작업 공간 폴더 안에 쓰고 명령을 실행합니다. 위험하거나 외부 명령은 승인이 필요합니다.",
   "Your AI coding agent, right inside VS Code.": "VS Code 안에서 바로 사용하는 AI 코딩 에이전트.",
   "Your answer": "답변",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "압축할 수 없습니다: 이전 기록이 너무 커서 한 번의 요청으로 요약할 수 없습니다. 새 대화를 시작하거나 요약이 저장된 후 다시 압축하세요.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "이 명령은 Digbly가 검사할 수 없는 셸 트릭이나 인라인 코드를 사용합니다. 실행하기 전에 주의 깊게 검토하세요.",
-  "Your Digbly session has expired. Sign in again.": "Digbly 세션이 만료되었습니다. 다시 로그인하세요."
+  "Your Digbly session has expired. Sign in again.": "Digbly 세션이 만료되었습니다. 다시 로그인하세요.",
+  "Compact old history automatically": "이전 기록 자동 압축",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "요청이 컨텍스트 창을 채우기 전에 이전 턴을 요약하고 너무 큰 도구 결과를 잘라냅니다.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "이전 턴 {{count}}개를 자동 압축하여 컨텍스트 토큰 약 {{tokens}}개를 절약했습니다.",
+  "Trimmed {{pruned}} large tool results to free context space.": "컨텍스트 공간을 확보하기 위해 큰 도구 결과 {{pruned}}개를 잘라냈습니다.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "이전 턴 {{count}}개를 자동 압축하고 큰 도구 결과 {{pruned}}개를 잘라내어 컨텍스트 토큰 약 {{tokens}}개를 절약했습니다."
 }

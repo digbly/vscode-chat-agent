@@ -34,6 +34,7 @@
   "Copy answer": "Salin jawaban",
   "Copy output": "Salin keluaran",
   "Could not compact the conversation: {{reason}}": "Tidak dapat meringkas percakapan: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Tidak dapat memadatkan: riwayat lama terlalu besar untuk diringkas dalam satu permintaan. Mulai percakapan baru, atau padatkan lagi setelah ringkasannya tersimpan.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Tidak dapat meringkas: ringkasan tidak lebih pendek dari riwayat yang digantikannya.",
   "Could not open the browser. Copy the link and open it manually.": "Tidak dapat membuka browser. Salin tautan dan buka secara manual.",
   "Could not open the file.": "Tidak dapat membuka file.",
@@ -127,6 +128,7 @@
   "Thinking": "Berpikir",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "Perintah ini cocok dengan pola berisiko atau merusak. Tinjau dengan cermat sebelum menjalankannya.",
   "This command runs outside the workspace folder.": "Perintah ini berjalan di luar folder ruang kerja.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Perintah ini menggunakan trik shell atau kode inline yang tidak dapat diperiksa oleh Digbly. Tinjau dengan cermat sebelum menjalankannya.",
   "To-do list": "Daftar tugas",
   "Type a follow-up to queue it…": "Ketik pesan lanjutan untuk memasukkannya ke antrean…",
   "Type your answer…": "Ketik jawaban Anda…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Tulis di dalam folder ruang kerja dan jalankan perintah; perintah berisiko atau eksternal memerlukan persetujuan.",
   "Your AI coding agent, right inside VS Code.": "Agen pemrograman AI Anda, langsung di VS Code.",
   "Your answer": "Jawaban Anda",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Tidak dapat memadatkan: riwayat lama terlalu besar untuk diringkas dalam satu permintaan. Mulai percakapan baru, atau padatkan lagi setelah ringkasannya tersimpan.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Perintah ini menggunakan trik shell atau kode inline yang tidak dapat diperiksa oleh Digbly. Tinjau dengan cermat sebelum menjalankannya.",
-  "Your Digbly session has expired. Sign in again.": "Sesi Digbly Anda telah kedaluwarsa. Masuk lagi."
+  "Your Digbly session has expired. Sign in again.": "Sesi Digbly Anda telah kedaluwarsa. Masuk lagi.",
+  "Compact old history automatically": "Padatkan riwayat lama secara otomatis",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Sebelum permintaan memenuhi jendela konteks, giliran lama diringkas dan hasil alat yang terlalu besar dipangkas.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "{{count}} giliran sebelumnya dipadatkan otomatis, menghemat sekitar {{tokens}} token konteks.",
+  "Trimmed {{pruned}} large tool results to free context space.": "{{pruned}} hasil alat besar dipangkas untuk membebaskan ruang konteks.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "{{count}} giliran sebelumnya dipadatkan otomatis dan {{pruned}} hasil alat besar dipangkas, menghemat sekitar {{tokens}} token konteks."
 }

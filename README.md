@@ -19,7 +19,10 @@ only for model completions.
 - Digbly sign-in through the browser (OAuth2 authorization code + PKCE, loopback redirect);
   tokens are stored only in VS Code `SecretStorage`.
 - Conversation history saved under the extension's global storage, `/compact` summary checkpoint,
-  context budget with tool-output spilling to files, `@file` mentions, 21-language UI.
+  **automatic compaction** when a request would cross the context budget (DSH-style: trim
+  oversized tool results first, then summarize older turns; also recovers once from a
+  provider context-overflow error), context budget with tool-output spilling to files, `@file`
+  mentions, 21-language UI.
 
 See [`docs/plans/01-vscode-extension-mvp-plan.md`](docs/plans/01-vscode-extension-mvp-plan.md)
 for the full design, edge cases and test plan.
@@ -67,6 +70,7 @@ or from the in-chat Settings dialog:
 | `digbly.defaultPermissionMode` | `workspace_write` | `read_only`, `workspace_write` or `full_access`. |
 | `digbly.language` | `auto` | UI language; `auto` follows the VS Code display language and falls back to English. |
 | `digbly.allowPrivateWebFetch` | `false` | Allow `web_fetch` to reach loopback/private/link-local hosts. Only enable when you trust the content the agent processes. |
+| `digbly.autoCompact` | `true` | Automatically compact old history when a request would cross the context budget (trim oversized tool results, then summarize older turns); also retries once after a context-overflow error. |
 
 Changing `digbly.apiBaseUrl` or `digbly.oauthClientId` signs the current session out; sign in again
 against the new server. Conversations and model selections are per workspace folder.
@@ -98,6 +102,17 @@ safety rules). Signing in also works against a remote HTTPS deployment of the AP
 - **`/compact`** (typed in the composer or the header button) summarizes older turns with one model
   call and replaces them with a checkpoint; the visual transcript is kept and a notice reports how
   many turns/tokens were saved. Compaction errors and "not enough history" are shown inline.
+- **Automatic compaction** (`digbly.autoCompact`, on by default): before each model request the
+  loop estimates the request against the same pressure budget as the desktop client
+  (`min(window × 0.8, window − output − headroom)` with `headroom = min(65,536, (window − output) / 4)`).
+  When the budget is crossed it first prunes tool results above 8,192 characters to 4,096 + 1,024
+  characters with an omission marker (no model call; if that relieves the pressure, nothing is
+  summarized), then summarizes the oldest span into a checkpoint while keeping the newest user
+  turns that fit within ~16% of `window − output` verbatim (at most one retry while pressure
+  remains). A provider `context_length_exceeded` error triggers one automatic
+  prune/summarize + retry instead of only the aggressive refit. Notices report what was done
+  (turns compacted, tool results trimmed, tokens saved); the full tool output stays in the
+  transcript and spill file, while the model history keeps the pruned version.
 - **Model picker**: shows `/v1/models` entries (`alias (id)`); reasoning picker appears when the
   selected model declares `reasoning_levels`. Selecting a model/reasoning level saves it as the
   default for new conversations and updates the current conversation.
@@ -107,8 +122,8 @@ safety rules). Signing in also works against a remote HTTPS deployment of the AP
   the model's `context_window`; refreshing/compacting updates it.
 - **History**: the conversation picker lists conversations for the current folder (newest first);
   rename inline, delete (with confirmation), or start a new conversation.
-- **Settings dialog**: language, API base URL (saved on Save), allow-private-fetch, sign out,
-  version. Workspace-level VS Code settings still apply.
+- **Settings dialog**: language, API base URL (saved on Save), allow-private-fetch, auto-compact,
+  sign out, version. Workspace-level VS Code settings still apply.
 
 ### Conversations and storage
 
@@ -153,6 +168,15 @@ The loop is a TypeScript port of the desktop client's `pb_agent_core`:
 - `/compact` caps the summarized span to the request budget (oldest groups first, at a group
   boundary) so it also works when the history already exceeds the window; the rest stays verbatim
   for a later compaction. A summary that is not at least 50% shorter than its span is rejected.
+- Auto-compaction (DSH-style, `autoCompact: true`): at each step before the request, when the
+  measured request (messages + tools) exceeds the pressure budget, `pruneToolResults` rewrites
+  over-budget tool results in the history; if still over, `compactMessages` summarizes the oldest
+  span (token-retained tail ≈ `retainTokens`, span capped to the budget) and retries at most once
+  while pressure remains. On a provider context-overflow error it runs the same prune +
+  summarize with a minimal tail (newest user turn(s), `keepRecentGroups: 2`) and retries the
+  request once; when no compactable history exists it falls back to the aggressive refit. Summary
+  calls use the current model, consume one model request, and carry no tools; failures are
+  non-fatal (the turn continues through the fitter/aggressive path).
 
 ## Tools
 
@@ -281,7 +305,10 @@ external network is required.
    killing the job works; Stop kills running jobs.
 7. `@file` mention attaches a file (over-limit and binary files are skipped with a note).
 8. `/compact` on a longer conversation adds the checkpoint notice; history reloads after window
-   reload; corrupt conversation file is skipped.
+   reload; corrupt conversation file is skipped. With auto-compact on (default), a long
+   conversation or a large tool result triggers an automatic "Auto-compacted ..."/"Trimmed ..."
+   notice before the next request; turning it off in Settings stops that while `/compact` still
+   works.
 9. Switch language in Settings (for example Tiếng Việt, 日本語) → UI retranslates live; light/dark
    themes both remain readable; narrow sidebar and wide editor panel layouts hold up.
 10. Switch API base URL → session signs out; invalid URL is rejected with a readable error.
@@ -295,7 +322,12 @@ external network is required.
 - No image attachments in the composer (the agent can still open workspace images with
   `read_image`); attachments are text files.
 - No token/credit usage UI beyond the context meter; no audit log written to disk.
-- The conversation transcript is kept in full visually after `/compact`; only the model history is
-  compacted.
+- The conversation transcript is kept in full visually after `/compact` / auto-compaction; only the
+  model history is compacted. Auto-pruned tool results keep their full text in the transcript and
+  spill file, while the persisted model history stores the head/tail stub.
+- Auto-compaction summarizes with the same model route as the current request (no separate
+  summarization model and no model-switch capacity pre-check like DSH); it cannot shrink the
+  system prompt, tool schemas or one indivisible oversized message, where it falls back to the
+  fitter/overflow notice.
 - Windows/macOS/Linux shell handling follows the desktop design (`cmd.exe` on Windows, `/bin/bash`
   or `/bin/sh` elsewhere); shell sandboxing is not part of the MVP.

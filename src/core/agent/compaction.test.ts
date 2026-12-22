@@ -69,6 +69,28 @@ describe("compactMessages", () => {
     expect(result.messages.length).toBeGreaterThan(2);
   });
 
+  it("keeps the recent tail within retainTokens for automatic compaction", async () => {
+    const messages = conversationTurns(8);
+    const gateway = new SummaryGateway(["Short summary of earlier work."]);
+    const result = await compactMessages({
+      gateway,
+      model: "test-model",
+      messages,
+      signal: new AbortController().signal,
+      retainTokens: 100,
+      budgetTokens: 50_000,
+    });
+    expect(String(result.messages[0]!.content).startsWith(COMPACTION_HEADING)).toBe(true);
+    // Retention by tokens keeps whole recent user turns (at least 2 groups);
+    // with a tiny budget only the last turn survives verbatim.
+    const tail = result.messages.slice(1);
+    expect(JSON.stringify(tail)).toBe(JSON.stringify(messages.slice(messages.length - tail.length)));
+    expect(tail[0]).toMatchObject({ role: "user" });
+    expect(String(tail[0]!.content)).toContain("user turn 7");
+    expect(tail.length).toBeLessThan(12);
+    expect(result.compactedTurns).toBeGreaterThan(0);
+  });
+
   it("fails with span_too_large when even the oldest span exceeds the budget", async () => {
     const messages = conversationTurns(8);
     const gateway = new SummaryGateway(["Short summary."]);

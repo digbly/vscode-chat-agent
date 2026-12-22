@@ -378,3 +378,44 @@ export function fitMessages(
   // pile pinned notes into the cache-stable prefix.
   return withRemovalNote(flatten(groups), newlyDropped > 0 || previousDropped > 0 ? dropped : 0);
 }
+
+/** Outcome of pruning oversized tool results before a compaction trigger. */
+export interface PruneToolResultsResult {
+  /** Number of tool messages rewritten to a head/tail stub. */
+  prunedToolResults: number;
+  /** Characters removed across all rewritten tool messages. */
+  charsRemoved: number;
+}
+
+/**
+ * DSH-style tool-result pruning: rewrite every over-budget tool result in
+ * place as a bounded head + omission marker + tail. Runs only when automatic
+ * compaction is already triggered; the full output stays in the transcript
+ * items / spill file. Already-pruned results are left untouched.
+ */
+export function pruneToolResults(
+  messages: ModelMessage[],
+  options: { thresholdChars?: number; headChars?: number; tailChars?: number } = {},
+): PruneToolResultsResult {
+  const threshold = options.thresholdChars ?? STUB_PRUNE_THRESHOLD_CHARS;
+  const head = options.headChars ?? STUB_HEAD_CHARS;
+  const tail = options.tailChars ?? STUB_TAIL_CHARS;
+  let prunedToolResults = 0;
+  let charsRemoved = 0;
+  for (const message of messages) {
+    if (message.role !== "tool" || typeof message.content !== "string") {
+      continue;
+    }
+    if (message.content.length <= threshold || message.content.includes(OMITTED_SUFFIX)) {
+      continue;
+    }
+    const before = message.content.length;
+    const pruned = stubText(message.content, head, tail);
+    if (pruned.length < before) {
+      message.content = pruned;
+      prunedToolResults += 1;
+      charsRemoved += before - pruned.length;
+    }
+  }
+  return { prunedToolResults, charsRemoved };
+}

@@ -140,6 +140,8 @@ export interface UiSettings {
   apiBaseUrl: string;
   oauthClientId: string;
   allowPrivateWebFetch: boolean;
+  /** Auto-compact history when a request would cross the context budget. */
+  autoCompact: boolean;
   defaultModel: string;
   defaultReasoningLevel: string;
   defaultPermissionMode: PermissionMode;

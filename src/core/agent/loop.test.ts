@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ApiError } from "../errors";
 import { ApprovalGate } from "./approval";
+import { COMPACTION_HEADING, OMITTED_SUFFIX } from "./contextBudget";
 import { ImageBudget } from "./imageBudget";
 import { JobRegistry } from "./jobs";
 import { EMPTY_ANSWER_NOTICE, runAgent } from "./loop";
@@ -537,6 +538,213 @@ describe("runAgent", () => {
     const end = turnEnd(events);
     expect(end.reason).toBe("complete");
     expect(end.messages.at(-1)).toEqual({ role: "assistant", content: "" });
+  });
+
+  describe("automatic compaction (DSH-style)", () => {
+    const smallContext = {
+      windowTokens: 2_000,
+      outputTokens: 200,
+      headroomTokens: 0,
+      thresholdRatio: 0.8,
+      retainRatio: 0.16,
+    };
+    const summary = (value = "Short summary of earlier work."): ScriptStep => [text(value), finish("stop")];
+
+    function longConversation(turns: number): ModelMessage[] {
+      const messages: ModelMessage[] = [{ role: "system", content: "sys" }];
+      for (let index = 0; index < turns; index += 1) {
+        messages.push({ role: "user", content: `user turn ${index}: ${"detail ".repeat(60)}` });
+        messages.push({
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id: `call-${index}`, type: "function", function: { name: "echo", arguments: "{}" } }],
+        });
+        messages.push({ role: "tool", tool_call_id: `call-${index}`, content: `result ${index}: ${"line ".repeat(40)}` });
+        messages.push({ role: "assistant", content: `answer ${index}: ${"result ".repeat(60)}` });
+      }
+      messages.push({ role: "user", content: "current question" });
+      return messages;
+    }
+
+    it("compacts under pressure before the request instead of silently dropping history", async () => {
+      // 5 turns sit just over the small budget so one compaction pass relieves
+      // the pressure (the loop retries a second pass only if still over).
+      const messages = longConversation(5);
+      const snapshot = JSON.stringify(messages);
+      const gateway = new FakeGateway().push(summary(), [text("Done."), finish("stop")]);
+      const events = await collect(
+        runAgent({
+          gateway,
+          model: "test-model",
+          messages,
+          runtime: runtime(),
+          signal: ctx.signal,
+          context: smallContext,
+          autoCompact: true,
+        }),
+      );
+      const compacted = events.find((event): event is Extract<AgentEvent, { type: "compacted" }> => event.type === "compacted");
+      expect(compacted).toMatchObject({ trigger: "pressure", prunedToolResults: 0 });
+      expect(compacted!.compactedTurns).toBeGreaterThan(0);
+      expect(compacted!.savedTokens).toBeGreaterThan(0);
+      // Summarization calls carry no tools; the actual step then receives the
+      // checkpoint instead of raw old history (a second compaction attempt may
+      // run while pressure remains, as configured by autoCompactRetries).
+      const summaryRequests = gateway.requests.filter((request) => request.tools === undefined);
+      expect(summaryRequests.length).toBeGreaterThanOrEqual(1);
+      expect(gateway.requests[0]!.tools).toBeUndefined();
+      const requestMessages = gateway.requests.at(-1)!.messages;
+      expect(gateway.requests.at(-1)!.tools).toBeDefined();
+      expect(requestMessages[1]?.role).toBe("user");
+      expect(String(requestMessages[1]?.content).startsWith(COMPACTION_HEADING)).toBe(true);
+      expect(requestMessages.length).toBeLessThan(messages.length);
+      expect(turnEnd(events).reason).toBe("complete");
+      expect(String(turnEnd(events).messages[1]?.content).startsWith(COMPACTION_HEADING)).toBe(true);
+      // The caller's list is never mutated.
+      expect(JSON.stringify(messages)).toBe(snapshot);
+    });
+
+    it("prunes oversized tool results first and skips summarization when that relieves pressure", async () => {
+      const huge = "x".repeat(24_000);
+      const messages: ModelMessage[] = [
+        { role: "system", content: "sys" },
+        { role: "user", content: "read the log" },
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id: "call-1", type: "function", function: { name: "echo", arguments: "{}" } }],
+        },
+        { role: "tool", tool_call_id: "call-1", content: huge },
+        { role: "user", content: "what next?" },
+      ];
+      const gateway = new FakeGateway().push([text("Done."), finish("stop")]);
+      const events = await collect(
+        runAgent({
+          gateway,
+          model: "test-model",
+          messages,
+          runtime: runtime(),
+          signal: ctx.signal,
+          context: {
+            windowTokens: 6_000,
+            outputTokens: 200,
+            headroomTokens: 0,
+            thresholdRatio: 0.8,
+            retainRatio: 0.16,
+          },
+          autoCompact: true,
+        }),
+      );
+      const compacted = events.find((event): event is Extract<AgentEvent, { type: "compacted" }> => event.type === "compacted");
+      expect(compacted).toMatchObject({
+        trigger: "pressure",
+        compactedTurns: 0,
+        prunedToolResults: 1,
+      });
+      // No summarization call: the pruned request fits the budget.
+      expect(gateway.requests).toHaveLength(1);
+      const toolMessage = gateway.requests[0]!.messages.find((message) => message.role === "tool");
+      expect(String(toolMessage?.content)).toContain(OMITTED_SUFFIX);
+      expect(turnEnd(events).reason).toBe("complete");
+    });
+
+    it("recovers from a context-overflow rejection by compacting and retrying once", async () => {
+      const messages = longConversation(8);
+      const gateway = new FakeGateway()
+        .push(() => {
+          throw new ApiError("context window exceeded", { status: 400, contextOverflow: true });
+        })
+        .push(summary("Condensed history."))
+        .push([text("Recovered."), finish("stop")]);
+      const events = await collect(
+        runAgent({
+          gateway,
+          model: "test-model",
+          messages,
+          runtime: runtime(),
+          signal: ctx.signal,
+          autoCompact: true,
+        }),
+      );
+      const compacted = events.find((event): event is Extract<AgentEvent, { type: "compacted" }> => event.type === "compacted");
+      expect(compacted).toMatchObject({ trigger: "overflow" });
+      expect(compacted!.compactedTurns).toBeGreaterThan(0);
+      expect(gateway.requests).toHaveLength(3);
+      expect(gateway.requests[1]!.tools).toBeUndefined();
+      expect(gateway.requests[2]!.tools).toBeDefined();
+      const retried = gateway.requests[2]!.messages;
+      expect(String(retried[1]?.content).startsWith(COMPACTION_HEADING)).toBe(true);
+      const end = turnEnd(events);
+      expect(end.reason).toBe("complete");
+      expect(String(end.messages[1]?.content).startsWith(COMPACTION_HEADING)).toBe(true);
+    });
+
+    it("falls back to the aggressive refit when there is no compactable history", async () => {
+      const gateway = new FakeGateway()
+        .push(() => {
+          throw new ApiError("context window exceeded", { status: 400, contextOverflow: true });
+        })
+        .push(() => {
+          throw new ApiError("context window exceeded", { status: 400, contextOverflow: true });
+        });
+      const events = await collect(
+        runAgent({
+          gateway,
+          model: "test-model",
+          messages: [{ role: "user", content: "go" }],
+          runtime: runtime(),
+          signal: ctx.signal,
+          autoCompact: true,
+        }),
+      );
+      expect(events.some((event) => event.type === "compacted")).toBe(false);
+      expect(gateway.requests).toHaveLength(2);
+      expect(turnEnd(events).reason).toBe("overflow");
+    });
+
+    it("does nothing when autoCompact is disabled", async () => {
+      const messages = longConversation(8);
+      const gateway = new FakeGateway().push([text("Done."), finish("stop")]);
+      const events = await collect(
+        runAgent({
+          gateway,
+          model: "test-model",
+          messages,
+          runtime: runtime(),
+          signal: ctx.signal,
+          context: smallContext,
+          autoCompact: false,
+        }),
+      );
+      expect(events.some((event) => event.type === "compacted")).toBe(false);
+      // Only the main request ran; fitMessages trimmed the history in memory.
+      expect(gateway.requests).toHaveLength(1);
+      expect(turnEnd(events).reason).toBe("complete");
+    });
+
+    it("continues the turn when the summarization request fails", async () => {
+      const messages = longConversation(8);
+      const gateway = new FakeGateway()
+        .push(() => {
+          throw new ApiError("summarizer unavailable", { status: 503, retryable: true });
+        })
+        .push([text("Done anyway."), finish("stop")]);
+      const events = await collect(
+        runAgent({
+          gateway,
+          model: "test-model",
+          messages,
+          runtime: runtime(),
+          signal: ctx.signal,
+          context: smallContext,
+          autoCompact: true,
+        }),
+      );
+      expect(events.some((event) => event.type === "compacted")).toBe(false);
+      expect(gateway.requests).toHaveLength(2);
+      expect(gateway.requests[0]!.tools).toBeUndefined();
+      expect(turnEnd(events).reason).toBe("complete");
+    });
   });
 
   it("forwards usage events", async () => {

@@ -34,6 +34,7 @@ export function SettingsModal({
   const languageId = useId();
   const apiId = useId();
   const privateId = useId();
+  const autoCompactId = useId();
   const [apiUrl, setApiUrl] = useState(settings.apiBaseUrl);
 
   // Reflect a normalized value or an external configuration change, but never
@@ -138,6 +139,35 @@ export function SettingsModal({
               </span>
               <span className="checkbox-hint">
                 {t(locale, "Only enable this when you trust the content the agent processes.")}
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div className="settings-section">
+          <label className="checkbox-row" htmlFor={autoCompactId}>
+            <input
+              id={autoCompactId}
+              type="checkbox"
+              className="checkbox-input"
+              checked={settings.autoCompact}
+              onChange={(event) =>
+                post({
+                  type: "updateSetting",
+                  key: "autoCompact",
+                  value: event.target.checked,
+                })
+              }
+            />
+            <span className="checkbox-text">
+              <span className="checkbox-label">
+                {t(locale, "Compact old history automatically")}
+              </span>
+              <span className="checkbox-hint">
+                {t(
+                  locale,
+                  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.",
+                )}
               </span>
             </span>
           </label>

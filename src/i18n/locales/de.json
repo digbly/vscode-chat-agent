@@ -34,6 +34,7 @@
   "Copy answer": "Antwort kopieren",
   "Copy output": "Ausgabe kopieren",
   "Could not compact the conversation: {{reason}}": "Die Unterhaltung konnte nicht komprimiert werden: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Verdichten nicht möglich: Der ältere Verlauf ist zu groß, um in einer Anfrage zusammengefasst zu werden. Starte ein neues Gespräch oder verdichte erneut, nachdem die Zusammenfassung gespeichert wurde.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Komprimieren nicht möglich: Die Zusammenfassung ist nicht kürzer als der ersetzte Verlauf.",
   "Could not open the browser. Copy the link and open it manually.": "Der Browser konnte nicht geöffnet werden. Kopiere den Link und öffne ihn manuell.",
   "Could not open the file.": "Die Datei konnte nicht geöffnet werden.",
@@ -127,6 +128,7 @@
   "Thinking": "Denken",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "Dieser Befehl entspricht einem riskanten oder destruktiven Muster. Prüfe ihn sorgfältig, bevor du ihn ausführst.",
   "This command runs outside the workspace folder.": "Dieser Befehl läuft außerhalb des Arbeitsbereichsordners.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Dieser Befehl nutzt Shell-Tricks oder Inline-Code, den Digbly nicht prüfen kann. Prüfe ihn sorgfältig, bevor du ihn ausführst.",
   "To-do list": "To-do-Liste",
   "Type a follow-up to queue it…": "Gib eine Folgenachricht ein, um sie in die Warteschlange zu stellen…",
   "Type your answer…": "Gib deine Antwort ein…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Im Arbeitsbereichsordner schreiben und Befehle ausführen; riskante oder externe Befehle benötigen eine Genehmigung.",
   "Your AI coding agent, right inside VS Code.": "Dein KI-Coding-Agent, direkt in VS Code.",
   "Your answer": "Deine Antwort",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Verdichten nicht möglich: Der ältere Verlauf ist zu groß, um in einer Anfrage zusammengefasst zu werden. Starte ein neues Gespräch oder verdichte erneut, nachdem die Zusammenfassung gespeichert wurde.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Dieser Befehl nutzt Shell-Tricks oder Inline-Code, den Digbly nicht prüfen kann. Prüfe ihn sorgfältig, bevor du ihn ausführst.",
-  "Your Digbly session has expired. Sign in again.": "Deine Digbly-Sitzung ist abgelaufen. Melde dich erneut an."
+  "Your Digbly session has expired. Sign in again.": "Deine Digbly-Sitzung ist abgelaufen. Melde dich erneut an.",
+  "Compact old history automatically": "Alte Verlaufseinträge automatisch verdichten",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Bevor eine Anfrage das Kontextfenster füllt, werden ältere Runden zusammengefasst und übermäßig große Tool-Ergebnisse gekürzt.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "{{count}} frühere Runden automatisch verdichtet, etwa {{tokens}} Kontext-Tokens gespart.",
+  "Trimmed {{pruned}} large tool results to free context space.": "{{pruned}} große Tool-Ergebnisse gekürzt, um Kontextplatz freizugeben.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "{{count}} frühere Runden automatisch verdichtet und {{pruned}} große Tool-Ergebnisse gekürzt, etwa {{tokens}} Kontext-Tokens gespart."
 }

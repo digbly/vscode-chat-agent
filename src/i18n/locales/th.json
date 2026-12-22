@@ -34,6 +34,7 @@
   "Copy answer": "คัดลอกคำตอบ",
   "Copy output": "คัดลอกเอาต์พุต",
   "Could not compact the conversation: {{reason}}": "ไม่สามารถย่อบทสนทนา: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "ไม่สามารถย่อประวัติได้: ประวัติเก่ามีขนาดใหญ่เกินกว่าจะสรุปได้ในคำขอเดียว เริ่มการสนทนาใหม่ หรือย่ออีกครั้งหลังจากบันทึกสรุปแล้ว",
   "Could not compact: the summary is not shorter than the history it replaces.": "ไม่สามารถย่อได้: สรุปไม่สั้นกว่าประวัติที่แทนที่",
   "Could not open the browser. Copy the link and open it manually.": "ไม่สามารถเปิดเบราว์เซอร์ได้ คัดลอกลิงก์แล้วเปิดด้วยตนเอง",
   "Could not open the file.": "ไม่สามารถเปิดไฟล์ได้",
@@ -127,6 +128,7 @@
   "Thinking": "กำลังคิด",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "คำสั่งนี้ตรงกับรูปแบบที่เสี่ยงหรือทำลายข้อมูล โปรดตรวจสอบอย่างรอบคอบก่อนรัน",
   "This command runs outside the workspace folder.": "คำสั่งนี้ทำงานนอกโฟลเดอร์เวิร์กสเปซ",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "คำสั่งนี้ใช้กลเม็ดของเชลล์หรือโค้ดแบบอินไลน์ที่ Digbly ตรวจสอบไม่ได้ โปรดตรวจสอบอย่างละเอียดก่อนเรียกใช้",
   "To-do list": "รายการสิ่งที่ต้องทำ",
   "Type a follow-up to queue it…": "พิมพ์ข้อความติดตามเพื่อเพิ่มลงคิว…",
   "Type your answer…": "พิมพ์คำตอบของคุณ…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "เขียนภายในโฟลเดอร์เวิร์กสเปซและรันคำสั่ง คำสั่งที่เสี่ยงหรืออยู่นอกเวิร์กสเปซต้องได้รับการอนุมัติ",
   "Your AI coding agent, right inside VS Code.": "เอเจนต์เขียนโค้ด AI ของคุณ ใน VS Code",
   "Your answer": "คำตอบของคุณ",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "ไม่สามารถย่อประวัติได้: ประวัติเก่ามีขนาดใหญ่เกินกว่าจะสรุปได้ในคำขอเดียว เริ่มการสนทนาใหม่ หรือย่ออีกครั้งหลังจากบันทึกสรุปแล้ว",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "คำสั่งนี้ใช้กลเม็ดของเชลล์หรือโค้ดแบบอินไลน์ที่ Digbly ตรวจสอบไม่ได้ โปรดตรวจสอบอย่างละเอียดก่อนเรียกใช้",
-  "Your Digbly session has expired. Sign in again.": "เซสชัน Digbly ของคุณหมดอายุแล้ว โปรดลงชื่อเข้าใช้อีกครั้ง"
+  "Your Digbly session has expired. Sign in again.": "เซสชัน Digbly ของคุณหมดอายุแล้ว โปรดลงชื่อเข้าใช้อีกครั้ง",
+  "Compact old history automatically": "บีบอัดประวัติเก่าโดยอัตโนมัติ",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "ก่อนที่คำขอจะเต็มหน้าต่างบริบท รอบเก่าจะถูกสรุปและผลลัพธ์เครื่องมือที่ใหญ่เกินไปจะถูกตัดให้สั้นลง",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "บีบอัดรอบก่อนหน้า {{count}} รอบโดยอัตโนมัติ ประหยัดโทเค็นบริบทประมาณ {{tokens}}",
+  "Trimmed {{pruned}} large tool results to free context space.": "ตัดผลลัพธ์เครื่องมือขนาดใหญ่ {{pruned}} รายการเพื่อเพิ่มพื้นที่บริบท",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "บีบอัดรอบก่อนหน้า {{count}} รอบและตัดผลลัพธ์เครื่องมือขนาดใหญ่ {{pruned}} รายการโดยอัตโนมัติ ประหยัดโทเค็นบริบทประมาณ {{tokens}}"
 }

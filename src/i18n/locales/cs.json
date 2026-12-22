@@ -34,6 +34,7 @@
   "Copy answer": "Kopírovat odpověď",
   "Copy output": "Kopírovat výstup",
   "Could not compact the conversation: {{reason}}": "Konverzaci se nepodařilo zkomprimovat: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Kompaktovat se nepodařilo: starší historie je příliš velká na shrnutí v jednom požadavku. Začněte nový rozhovor nebo zkuste kompaktovat znovu po uložení shrnutí.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Nepodařilo se zkomprimovat: souhrn není kratší než historie, kterou nahrazuje.",
   "Could not open the browser. Copy the link and open it manually.": "Nepodařilo se otevřít prohlížeč. Zkopírujte odkaz a otevřete ho ručně.",
   "Could not open the file.": "Soubor se nepodařilo otevřít.",
@@ -127,6 +128,7 @@
   "Thinking": "Uvažování",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "Tento příkaz odpovídá rizikovému nebo destruktivnímu vzoru. Před spuštěním jej pečlivě zkontrolujte.",
   "This command runs outside the workspace folder.": "Tento příkaz běží mimo složku pracovního prostoru.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Tento příkaz používá triky shellu nebo vložený kód, které Digbly nedokáže zkontrolovat. Před spuštěním ho pečlivě zkontrolujte.",
   "To-do list": "Seznam úkolů",
   "Type a follow-up to queue it…": "Napište navazující zprávu, kterou zařadíte do fronty…",
   "Type your answer…": "Napište svou odpověď…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Zapisovat ve složce pracovního prostoru a spouštět příkazy; rizikové nebo vnější příkazy vyžadují schválení.",
   "Your AI coding agent, right inside VS Code.": "Váš AI programátorský agent přímo ve VS Code.",
   "Your answer": "Vaše odpověď",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Kompaktovat se nepodařilo: starší historie je příliš velká na shrnutí v jednom požadavku. Začněte nový rozhovor nebo zkuste kompaktovat znovu po uložení shrnutí.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Tento příkaz používá triky shellu nebo vložený kód, které Digbly nedokáže zkontrolovat. Před spuštěním ho pečlivě zkontrolujte.",
-  "Your Digbly session has expired. Sign in again.": "Vaše relace Digbly vypršela. Přihlaste se znovu."
+  "Your Digbly session has expired. Sign in again.": "Vaše relace Digbly vypršela. Přihlaste se znovu.",
+  "Compact old history automatically": "Automaticky kompaktovat starší historii",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Než požadavek zaplní kontextové okno, starší kola se shrnou a příliš velké výsledky nástrojů se zkrátí.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "Automaticky zkompaktováno {{count}} starších kol, ušetřeno přibližně {{tokens}} tokenů kontextu.",
+  "Trimmed {{pruned}} large tool results to free context space.": "Zkráceno {{pruned}} velkých výsledků nástrojů pro uvolnění místa v kontextu.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "Automaticky zkompaktováno {{count}} starších kol a zkráceno {{pruned}} velkých výsledků nástrojů, ušetřeno přibližně {{tokens}} tokenů kontextu."
 }

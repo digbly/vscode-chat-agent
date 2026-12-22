@@ -42,6 +42,7 @@ function baseState(overrides: Partial<UiState> = {}): UiState {
       apiBaseUrl: "http://127.0.0.1:8000/v1",
       oauthClientId: "digbly-vscode",
       allowPrivateWebFetch: false,
+      autoCompact: true,
       defaultModel: "",
       defaultReasoningLevel: "",
       defaultPermissionMode: "workspace_write",

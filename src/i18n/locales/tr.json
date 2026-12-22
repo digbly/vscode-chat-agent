@@ -34,6 +34,7 @@
   "Copy answer": "Yanıtı kopyala",
   "Copy output": "Çıktıyı kopyala",
   "Could not compact the conversation: {{reason}}": "Sohbet sıkıştırılamadı: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Sıkıştırılamadı: daha eski geçmiş tek bir istekte özetlenemeyecek kadar büyük. Yeni bir konuşma başlatın veya özet kaydedildikten sonra yeniden sıkıştırın.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Sıkıştırılamadı: özet, yerini aldığı geçmişten daha kısa değil.",
   "Could not open the browser. Copy the link and open it manually.": "Tarayıcı açılamadı. Bağlantıyı kopyalayıp elle açın.",
   "Could not open the file.": "Dosya açılamadı.",
@@ -127,6 +128,7 @@
   "Thinking": "Düşünüyor",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "Bu komut riskli veya yıkıcı bir kalıpla eşleşiyor. Çalıştırmadan önce dikkatlice inceleyin.",
   "This command runs outside the workspace folder.": "Bu komut çalışma alanı klasörünün dışında çalışır.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Bu komut, Digbly'nin inceleyemediği kabuk hileleri veya satır içi kod kullanıyor. Çalıştırmadan önce dikkatlice inceleyin.",
   "To-do list": "Yapılacaklar listesi",
   "Type a follow-up to queue it…": "Sıraya eklemek için bir devam mesajı yazın…",
   "Type your answer…": "Yanıtınızı yazın…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Çalışma alanı klasöründe yazın ve komutları çalıştırın; riskli veya dış komutlar onay gerektirir.",
   "Your AI coding agent, right inside VS Code.": "AI kodlama ajanınız, doğrudan VS Code içinde.",
   "Your answer": "Yanıtınız",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Sıkıştırılamadı: daha eski geçmiş tek bir istekte özetlenemeyecek kadar büyük. Yeni bir konuşma başlatın veya özet kaydedildikten sonra yeniden sıkıştırın.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Bu komut, Digbly'nin inceleyemediği kabuk hileleri veya satır içi kod kullanıyor. Çalıştırmadan önce dikkatlice inceleyin.",
-  "Your Digbly session has expired. Sign in again.": "Digbly oturumunuzun süresi doldu. Yeniden giriş yapın."
+  "Your Digbly session has expired. Sign in again.": "Digbly oturumunuzun süresi doldu. Yeniden giriş yapın.",
+  "Compact old history automatically": "Eski geçmişi otomatik olarak sıkıştır",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Bir istek bağlam penceresini doldurmadan önce eski turlar özetlenir ve aşırı büyük araç sonuçları kısaltılır.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "{{count}} önceki tur otomatik sıkıştırıldı, yaklaşık {{tokens}} bağlam belirteci tasarruf edildi.",
+  "Trimmed {{pruned}} large tool results to free context space.": "Bağlam alanı açmak için {{pruned}} büyük araç sonucu kısaltıldı.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "{{count}} önceki tur otomatik sıkıştırıldı ve {{pruned}} büyük araç sonucu kısaltıldı, yaklaşık {{tokens}} bağlam belirteci tasarruf edildi."
 }

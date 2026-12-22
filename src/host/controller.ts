@@ -343,6 +343,7 @@ export class ChatController implements vscode.Disposable {
         apiBaseUrl,
         oauthClientId: rawClientId || previous?.oauthClientId || "digbly-vscode",
         allowPrivateWebFetch: config.get<boolean>("allowPrivateWebFetch", false) === true,
+        autoCompact: config.get<boolean>("autoCompact", true) !== false,
         defaultModel: String(config.get<string>("defaultModel", "") || "").trim(),
         defaultReasoningLevel: String(config.get<string>("defaultReasoningLevel", "") || "").trim(),
         defaultPermissionMode: parsePermissionMode(config.get("defaultPermissionMode", "workspace_write")),
@@ -1003,7 +1004,7 @@ export class ChatController implements vscode.Disposable {
   }
 
   private async updateSetting(
-    key: "language" | "apiBaseUrl" | "allowPrivateWebFetch",
+    key: "language" | "apiBaseUrl" | "allowPrivateWebFetch" | "autoCompact",
     value: string | boolean,
   ): Promise<void> {
     if (key === "language") {
@@ -1022,6 +1023,13 @@ export class ChatController implements vscode.Disposable {
       const next = value === true;
       this.settings = { ...this.settings, allowPrivateWebFetch: next };
       await this.config.update("allowPrivateWebFetch", next, vscode.ConfigurationTarget.Global);
+      this.broadcastState();
+      return;
+    }
+    if (key === "autoCompact") {
+      const next = value === true;
+      this.settings = { ...this.settings, autoCompact: next };
+      await this.config.update("autoCompact", next, vscode.ConfigurationTarget.Global);
       this.broadcastState();
       return;
     }
@@ -1566,6 +1574,28 @@ export class ChatController implements vscode.Disposable {
         );
         return;
       }
+      case "compacted": {
+        let text: string;
+        if (event.compactedTurns > 0 && event.prunedToolResults > 0) {
+          text = t(
+            this.locale,
+            "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.",
+            { count: event.compactedTurns, pruned: event.prunedToolResults, tokens: event.savedTokens },
+          );
+        } else if (event.compactedTurns > 0) {
+          text = t(
+            this.locale,
+            "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.",
+            { count: event.compactedTurns, tokens: event.savedTokens },
+          );
+        } else {
+          text = t(this.locale, "Trimmed {{pruned}} large tool results to free context space.", {
+            pruned: event.prunedToolResults,
+          });
+        }
+        this.addNotice(conversation, text, "info", emit);
+        return;
+      }
       case "repeat_reminder": {
         this.addNotice(
           conversation,
@@ -1696,6 +1726,7 @@ export class ChatController implements vscode.Disposable {
           windowTokens: modelInfo.contextWindow,
           outputTokens: modelInfo.maxTokens,
         },
+        autoCompact: this.settings.autoCompact,
       };
       for await (const event of runAgent(options)) {
         if (event.type === "turn_end") {

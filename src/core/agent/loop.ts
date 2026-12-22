@@ -10,9 +10,15 @@
  * - identical tool calls repeated too many times in a row (`repeat`);
  * - a small text block repeated three times in a row (`looped`);
  * - output-token truncation (`truncated`, unfinished tool calls are dropped);
- * - a provider context-length rejection (`overflow`, after one aggressive
- *   refit retry);
+ * - a provider context-length rejection (`overflow`, after one recovery retry:
+ *   automatic compaction first when enabled, otherwise an aggressive refit);
  * - transient gateway failures (`retry`, only before any visible output).
+ *
+ * With `autoCompact: true` it also condenses history proactively before a
+ * request would cross the context budget: oversized tool results are pruned
+ * first, then (if still over budget) the oldest span is summarized into a
+ * checkpoint (at most one extra attempt while pressure remains), mirroring the
+ * DSH compaction policy. A `compacted` event tells the host what happened.
  *
  * An aborted turn always ends with a valid history: every tool call in the
  * assistant message has a matching tool result. `turn_end.messages` carries the
@@ -27,9 +33,11 @@ import {
   estimateSchemasTokens,
   fitMessages,
   measureContext,
+  pruneToolResults,
   resolveContextPolicy,
   type ContextPolicy,
 } from "./contextBudget";
+import { CompactionError, compactMessages } from "./compaction";
 import {
   MAX_IDENTICAL_TOOL_CALLS,
   MIN_TEXT_LOOP_REPEATS,
@@ -43,6 +51,7 @@ import type {
   ModelContentPart,
   ModelMessage,
   RunAgentOptions,
+  ToolSchema,
   TokenUsage,
   ToolCall,
   ToolOutcome,
@@ -51,6 +60,10 @@ import type {
 
 export const RETRY_DELAYS_MS: readonly number[] = [10_000, 30_000, 60_000, 120_000, 300_000];
 export const MAX_OVERFLOW_RETRIES = 1;
+/** Extra summarization attempts while pressure remains above the threshold. */
+export const AUTO_COMPACT_RETRIES = 1;
+/** Retention groups for overflow recovery (maximal balanced head reduction). */
+export const OVERFLOW_RETAIN_GROUPS = 2;
 export const TRUNCATED_FINISH_REASONS = new Set(["length", "max_tokens", "max_output_tokens"]);
 export const EMPTY_ANSWER_NOTICE =
   "The model returned an empty answer. Send the request again or rephrase it.";
@@ -182,6 +195,83 @@ export async function* runAgent(options: RunAgentOptions): AsyncGenerator<AgentE
     };
   }
 
+  /**
+   * DSH-style automatic compaction, run before a request (`pressure`) or after
+   * a provider context-overflow rejection (`overflow`). Prunes oversized tool
+   * results first; if the request is still over budget, summarizes the oldest
+   * span. Returns the event to report, or `null` when nothing changed.
+   */
+  async function autoCompact(
+    trigger: "pressure" | "overflow",
+    schemas: ToolSchema[],
+  ): Promise<Extract<AgentEvent, { type: "compacted" }> | null> {
+    if (signal.aborted) {
+      return null;
+    }
+    const usedTokens = (): number => measureContext(conversation, schemas, policy).usedTokens;
+    const overBudget = (): boolean => usedTokens() > policy.budgetTokens;
+    if (trigger === "pressure" && !overBudget()) {
+      return null;
+    }
+    let prunedToolResults = 0;
+    let prunedChars = 0;
+    let compactedTurns = 0;
+    let savedTokens = 0;
+
+    const prune = pruneToolResults(conversation);
+    prunedToolResults = prune.prunedToolResults;
+    prunedChars = prune.charsRemoved;
+
+    const shouldSummarize = trigger === "overflow" || overBudget();
+    if (shouldSummarize && !signal.aborted) {
+      const retries = Math.max(0, Math.floor(options.autoCompactRetries ?? AUTO_COMPACT_RETRIES));
+      const maxAttempts = trigger === "overflow" ? 1 : 1 + retries;
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        if (signal.aborted) {
+          break;
+        }
+        try {
+          const result = await compactMessages({
+            gateway: options.gateway,
+            model: options.model,
+            messages: conversation,
+            signal,
+            reasoningLevel: options.reasoningLevel,
+            budgetTokens: policy.budgetTokens,
+            ...(trigger === "overflow"
+              ? { keepRecentGroups: OVERFLOW_RETAIN_GROUPS }
+              : { retainTokens: policy.retainTokens }),
+          });
+          compactedTurns += result.compactedTurns;
+          savedTokens += result.savedTokens;
+          conversation.splice(0, conversation.length, ...result.messages.map(cloneMessage));
+        } catch (error) {
+          // Expected compaction failures (not enough history, span too large,
+          // summary not shorter, aborted, model error) are non-fatal: fall back
+          // to the context fitter / aggressive refit path.
+          if (error instanceof CompactionError && error.code === "cancelled") {
+            break;
+          }
+          break;
+        }
+        if (trigger === "pressure" && !overBudget()) {
+          break;
+        }
+      }
+    }
+    if (prunedToolResults === 0 && compactedTurns === 0) {
+      return null;
+    }
+    return {
+      type: "compacted",
+      trigger,
+      compactedTurns,
+      savedTokens,
+      prunedToolResults,
+      prunedChars,
+    };
+  }
+
   while (true) {
     if (signal.aborted) {
       yield* endTurn("stopped");
@@ -193,6 +283,17 @@ export async function* runAgent(options: RunAgentOptions): AsyncGenerator<AgentE
       schemaTokens > 0
         ? { ...policy, budgetTokens: Math.max(1, policy.budgetTokens - schemaTokens) }
         : policy;
+    if (options.autoCompact === true && !signal.aborted) {
+      const compacted = await autoCompact("pressure", schemas);
+      if (compacted) {
+        yield compacted;
+      }
+      if (signal.aborted) {
+        // Stop during automatic compaction ends the turn before a request.
+        yield* endTurn("stopped");
+        return;
+      }
+    }
     const useAggressive = aggressive;
     aggressive = false;
     const fitted = fitMessages(conversation, fitPolicy, { pinnedPrefixes, aggressive: useAggressive });
@@ -298,8 +399,6 @@ export async function* runAgent(options: RunAgentOptions): AsyncGenerator<AgentE
         const info = classifyError(error);
         if (info.contextOverflow) {
           if (!acc.visible && overflowRetries < MAX_OVERFLOW_RETRIES) {
-            overflowRetries += 1;
-            aggressive = true;
             overflowStop = true;
             break attemptLoop;
           }
@@ -333,7 +432,20 @@ export async function* runAgent(options: RunAgentOptions): AsyncGenerator<AgentE
 
     if (overflowStop) {
       if (failure === null) {
+        overflowRetries += 1;
+        if (options.autoCompact === true && !signal.aborted) {
+          // DSH-style overflow recovery: prune/summarize, then retry once with
+          // the replaced surface. If no safe reduction exists, fall back to
+          // the aggressive refit.
+          const compacted = await autoCompact("overflow", schemas);
+          if (compacted) {
+            yield compacted;
+            aggressive = false;
+            continue;
+          }
+        }
         // Retry the step with an aggressive refit.
+        aggressive = true;
         continue;
       }
       const text = result?.text ?? "";

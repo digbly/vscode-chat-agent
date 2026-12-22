@@ -216,6 +216,14 @@ export interface RunAgentOptions {
   maxTextLoopRepeats?: number;
   /** Prefixes of leading messages pinned by the context fitter (compaction checkpoint). */
   pinnedPrefixes?: string[];
+  /**
+   * Enable automatic compaction (DSH-style): oversized tool results are pruned
+   * and older history is summarized before a request would cross the context
+   * budget, and once more after a provider context-overflow rejection.
+   */
+  autoCompact?: boolean;
+  /** Extra summarization attempts while pressure remains (default 1). */
+  autoCompactRetries?: number;
 }
 
 export type AgentEvent =
@@ -248,6 +256,18 @@ export type AgentEvent =
       reason: string;
     }
   | { type: "repeat_reminder"; tool: string; count: number }
+  | {
+      type: "compacted";
+      /** `pressure` = before a request; `overflow` = after a context-length rejection. */
+      trigger: "pressure" | "overflow";
+      /** Groups replaced by the checkpoint (0 when only tool results were pruned). */
+      compactedTurns: number;
+      /** Estimated tokens freed by summarization (0 when only pruned). */
+      savedTokens: number;
+      /** Oversized tool results rewritten as head/tail stubs. */
+      prunedToolResults: number;
+      prunedChars: number;
+    }
   | { type: "notice"; text: string; level: NoticeLevel }
   | {
       type: "turn_end";

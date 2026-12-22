@@ -5,6 +5,7 @@ import {
   COMPACTION_HEADING,
   DROPPED_NOTE,
   KEEP_RECENT_GROUPS,
+  OMITTED_SUFFIX,
   STUB_HEAD_CHARS,
   estimateMessageTokens,
   estimateRequestTokens,
@@ -12,6 +13,7 @@ import {
   estimateTextTokens,
   fitMessages,
   measureContext,
+  pruneToolResults,
   resolveContextPolicy,
 } from "./contextBudget";
 import type { ModelMessage, ToolSchema } from "./types";
@@ -232,3 +234,28 @@ describe("fitMessages", () => {
 });
 
 void DROPPED_NOTE;
+
+describe("pruneToolResults", () => {
+  it("rewrites only over-budget tool results, idempotently", () => {
+    const long = "x".repeat(10_000);
+    const short = "y".repeat(100);
+    const messages: ModelMessage[] = [
+      { role: "user", content: "hi" },
+      { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "echo", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "c1", content: long },
+      { role: "tool", tool_call_id: "c2", content: short },
+      { role: "user", content: "z".repeat(20_000) },
+    ];
+    const result = pruneToolResults(messages);
+    expect(result.prunedToolResults).toBe(1);
+    expect(result.charsRemoved).toBeGreaterThan(0);
+    expect(String(messages[2]!.content)).toContain(OMITTED_SUFFIX);
+    expect(String(messages[2]!.content).startsWith("x".repeat(4096))).toBe(true);
+    expect(String(messages[2]!.content).endsWith("x".repeat(1024))).toBe(true);
+    expect(messages[3]!.content).toBe(short);
+    // Non-tool messages are never pruned by this pass.
+    expect(messages[4]!.content).toBe("z".repeat(20_000));
+    // A second pass is a no-op (already-pruned output is left alone).
+    expect(pruneToolResults(messages).prunedToolResults).toBe(0);
+  });
+});

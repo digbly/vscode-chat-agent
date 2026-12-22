@@ -34,6 +34,7 @@
   "Copy answer": "複製回答",
   "Copy output": "複製輸出",
   "Could not compact the conversation: {{reason}}": "無法壓縮對話：{{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "無法壓縮：較舊的記錄太大，無法在單一請求中摘要。請開始新對話，或在摘要儲存後再試一次壓縮。",
   "Could not compact: the summary is not shorter than the history it replaces.": "無法壓縮：摘要不比其所取代的歷程短。",
   "Could not open the browser. Copy the link and open it manually.": "無法開啟瀏覽器。請複製連結並手動開啟。",
   "Could not open the file.": "無法開啟檔案。",
@@ -127,6 +128,7 @@
   "Thinking": "思考",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "此命令符合風險或破壞性模式。執行前請仔細檢視。",
   "This command runs outside the workspace folder.": "此命令會在工作區資料夾外執行。",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "此命令使用 Digbly 無法檢查的 shell 技巧或內嵌程式碼。執行前請仔細檢視。",
   "To-do list": "待辦清單",
   "Type a follow-up to queue it…": "輸入後續訊息以排入佇列…",
   "Type your answer…": "輸入您的回答…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "可在工作區資料夾內寫入並執行命令；風險或外部命令需要核准。",
   "Your AI coding agent, right inside VS Code.": "您的 AI 程式設計助理，就在 VS Code 中。",
   "Your answer": "您的回答",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "無法壓縮：較舊的記錄太大，無法在單一請求中摘要。請開始新對話，或在摘要儲存後再試一次壓縮。",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "此命令使用 Digbly 無法檢查的 shell 技巧或內嵌程式碼。執行前請仔細檢視。",
-  "Your Digbly session has expired. Sign in again.": "您的 Digbly 工作階段已過期。請重新登入。"
+  "Your Digbly session has expired. Sign in again.": "您的 Digbly 工作階段已過期。請重新登入。",
+  "Compact old history automatically": "自動壓縮較舊的記錄",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "在請求填滿上下文視窗之前，較舊的回合會被摘要，過大的工具結果會被裁剪。",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "已自動壓縮先前的 {{count}} 個回合，節省約 {{tokens}} 個上下文 token。",
+  "Trimmed {{pruned}} large tool results to free context space.": "已裁剪 {{pruned}} 個大型工具結果以釋放上下文空間。",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "已自動壓縮先前的 {{count}} 個回合並裁剪 {{pruned}} 個大型工具結果，節省約 {{tokens}} 個上下文 token。"
 }

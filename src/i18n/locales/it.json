@@ -34,6 +34,7 @@
   "Copy answer": "Copia risposta",
   "Copy output": "Copia output",
   "Could not compact the conversation: {{reason}}": "Impossibile compattare la conversazione: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Impossibile compattare: la cronologia precedente è troppo grande per essere riassunta in un'unica richiesta. Avvia una nuova conversazione o riprova la compattazione dopo che il riepilogo è stato salvato.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Impossibile compattare: il riepilogo non è più breve della cronologia che sostituisce.",
   "Could not open the browser. Copy the link and open it manually.": "Impossibile aprire il browser. Copia il link e aprilo manualmente.",
   "Could not open the file.": "Impossibile aprire il file.",
@@ -127,6 +128,7 @@
   "Thinking": "Ragionamento",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "Questo comando corrisponde a un pattern rischioso o distruttivo. Esaminalo attentamente prima di eseguirlo.",
   "This command runs outside the workspace folder.": "Questo comando viene eseguito fuori dalla cartella del workspace.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Questo comando usa trucchi di shell o codice inline che Digbly non può ispezionare. Esaminalo attentamente prima di eseguirlo.",
   "To-do list": "Elenco attività",
   "Type a follow-up to queue it…": "Scrivi un seguito per metterlo in coda…",
   "Type your answer…": "Scrivi la tua risposta…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Scrivi nella cartella del workspace ed esegui comandi; i comandi rischiosi o esterni richiedono approvazione.",
   "Your AI coding agent, right inside VS Code.": "Il tuo agente di coding AI, direttamente in VS Code.",
   "Your answer": "La tua risposta",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Impossibile compattare: la cronologia precedente è troppo grande per essere riassunta in un'unica richiesta. Avvia una nuova conversazione o riprova la compattazione dopo che il riepilogo è stato salvato.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Questo comando usa trucchi di shell o codice inline che Digbly non può ispezionare. Esaminalo attentamente prima di eseguirlo.",
-  "Your Digbly session has expired. Sign in again.": "La tua sessione Digbly è scaduta. Accedi di nuovo."
+  "Your Digbly session has expired. Sign in again.": "La tua sessione Digbly è scaduta. Accedi di nuovo.",
+  "Compact old history automatically": "Compatta automaticamente la cronologia precedente",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Prima che una richiesta riempia la finestra di contesto, i turni precedenti vengono riassunti e i risultati degli strumenti troppo grandi vengono ridotti.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "Compattati automaticamente {{count}} turni precedenti, risparmiando circa {{tokens}} token di contesto.",
+  "Trimmed {{pruned}} large tool results to free context space.": "Ridotti {{pruned}} risultati di strumenti di grandi dimensioni per liberare spazio di contesto.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "Compattati automaticamente {{count}} turni precedenti e ridotti {{pruned}} risultati di strumenti di grandi dimensioni, risparmiando circa {{tokens}} token di contesto."
 }

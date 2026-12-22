@@ -34,6 +34,7 @@
   "Copy answer": "Копіювати відповідь",
   "Copy output": "Копіювати вивід",
   "Could not compact the conversation: {{reason}}": "Не вдалося стиснути розмову: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Не вдалося стиснути: давніша історія завелика для підсумування одним запитом. Почніть нову розмову або повторіть стиснення після збереження підсумку.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Не вдалося стиснути: підсумок не коротший за історію, яку він замінює.",
   "Could not open the browser. Copy the link and open it manually.": "Не вдалося відкрити браузер. Скопіюйте посилання й відкрийте його вручну.",
   "Could not open the file.": "Не вдалося відкрити файл.",
@@ -127,6 +128,7 @@
   "Thinking": "Міркування",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "Ця команда відповідає ризикованому або руйнівному шаблону. Уважно перевірте її перед запуском.",
   "This command runs outside the workspace folder.": "Ця команда виконується поза папкою робочої області.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Ця команда використовує хитрощі оболонки або вбудований код, які Digbly не може перевірити. Уважно перегляньте її перед запуском.",
   "To-do list": "Список завдань",
   "Type a follow-up to queue it…": "Напишіть продовження, щоб поставити його в чергу…",
   "Type your answer…": "Введіть свою відповідь…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Запис у папці робочої області та виконання команд; ризиковані або зовнішні команди потребують підтвердження.",
   "Your AI coding agent, right inside VS Code.": "Ваш ШІ-агент для програмування прямо у VS Code.",
   "Your answer": "Ваша відповідь",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Не вдалося стиснути: давніша історія завелика для підсумування одним запитом. Почніть нову розмову або повторіть стиснення після збереження підсумку.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Ця команда використовує хитрощі оболонки або вбудований код, які Digbly не може перевірити. Уважно перегляньте її перед запуском.",
-  "Your Digbly session has expired. Sign in again.": "Термін дії сеансу Digbly закінчився. Увійдіть знову."
+  "Your Digbly session has expired. Sign in again.": "Термін дії сеансу Digbly закінчився. Увійдіть знову.",
+  "Compact old history automatically": "Автоматично стискати стару історію",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Перш ніж запит заповнить контекстне вікно, старі ходи підсумовуються, а завеликі результати інструментів скорочуються.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "Автоматично стиснуто {{count}} попередніх ходів, заощаджено близько {{tokens}} токенів контексту.",
+  "Trimmed {{pruned}} large tool results to free context space.": "Скорочено {{pruned}} великих результатів інструментів, щоб звільнити місце в контексті.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "Автоматично стиснуто {{count}} попередніх ходів і скорочено {{pruned}} великих результатів інструментів, заощаджено близько {{tokens}} токенів контексту."
 }

@@ -34,6 +34,7 @@
   "Copy answer": "Kopier svaret",
   "Copy output": "Kopier utdata",
   "Could not compact the conversation: {{reason}}": "Kunne ikke komprimere samtalen: {{reason}}",
+  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Kunne ikke komprimere: den eldre historikken er for stor til å oppsummere i én forespørsel. Start en ny samtale, eller komprimer igjen etter at sammendraget er lagret.",
   "Could not compact: the summary is not shorter than the history it replaces.": "Kunne ikke komprimere: sammendraget er ikke kortere enn historikken det erstatter.",
   "Could not open the browser. Copy the link and open it manually.": "Kunne ikke åpne nettleseren. Kopier lenken og åpne den manuelt.",
   "Could not open the file.": "Kunne ikke åpne filen.",
@@ -127,6 +128,7 @@
   "Thinking": "Tenker",
   "This command matches a risky or destructive pattern. Review it carefully before running.": "Denne kommandoen samsvarer med et risikabelt eller destruktivt mønster. Gjennomgå den nøye før du kjører den.",
   "This command runs outside the workspace folder.": "Denne kommandoen kjører utenfor arbeidsområdemappen.",
+  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Denne kommandoen bruker shell-triks eller innebygd kode som Digbly ikke kan inspisere. Gjennomgå den nøye før du kjører den.",
   "To-do list": "Huskeliste",
   "Type a follow-up to queue it…": "Skriv en oppfølging for å legge den i kø…",
   "Type your answer…": "Skriv svaret ditt…",
@@ -142,7 +144,10 @@
   "Write inside the workspace folder and run commands; risky or outside commands need approval.": "Skriv i arbeidsområdemappen og kjør kommandoer; risikable eller eksterne kommandoer krever godkjenning.",
   "Your AI coding agent, right inside VS Code.": "Din AI-kodeagent, rett i VS Code.",
   "Your answer": "Svaret ditt",
-  "Could not compact: the older history is too large to summarize in one request. Start a new conversation, or compact again after the summary has been saved.": "Kunne ikke komprimere: den eldre historikken er for stor til å oppsummere i én forespørsel. Start en ny samtale, eller komprimer igjen etter at sammendraget er lagret.",
-  "This command uses shell tricks or inline code that Digbly cannot inspect. Review it carefully before running.": "Denne kommandoen bruker shell-triks eller innebygd kode som Digbly ikke kan inspisere. Gjennomgå den nøye før du kjører den.",
-  "Your Digbly session has expired. Sign in again.": "Digbly-økten din har utløpt. Logg inn igjen."
+  "Your Digbly session has expired. Sign in again.": "Digbly-økten din har utløpt. Logg inn igjen.",
+  "Compact old history automatically": "Komprimer gammel historikk automatisk",
+  "Before a request fills the context window, older turns are summarized and oversized tool results are trimmed.": "Før en forespørsel fyller kontekstvinduet, oppsummeres eldre runder og for store verktøyresultater kuttes.",
+  "Auto-compacted {{count}} earlier turns, saving about {{tokens}} context tokens.": "Automatisk komprimert {{count}} tidligere runder, spart omtrent {{tokens}} konteksttokener.",
+  "Trimmed {{pruned}} large tool results to free context space.": "Kuttet {{pruned}} store verktøyresultater for å frigjøre kontekstplass.",
+  "Auto-compacted {{count}} earlier turns and trimmed {{pruned}} large tool results, saving about {{tokens}} context tokens.": "Automatisk komprimert {{count}} tidligere runder og kuttet {{pruned}} store verktøyresultater, spart omtrent {{tokens}} konteksttokener."
 }

@@ -256,13 +256,13 @@ targeted OAuth client migration test passes; README documents F5 run and OAuth/A
 All MVP items above are implemented and verified:
 
 - `pnpm typecheck` passes (strict TypeScript, `src/core/**` has no `vscode` imports).
-- `pnpm test` passes: 16 Vitest files / 180 focused tests (config + error mapping, SSE parser,
+- `pnpm test` passes: 16 Vitest files / 188 focused tests (config + error mapping, SSE parser,
   OAuth PKCE/loopback flows, auth refresh/sign-out, API client SSE + 401 refresh, conversations,
   context budget/fitting, compaction, tool-output spilling, repeat guards, prompts, built-in tools,
   approvals, jobs, image budget, web-fetch policy, Markdown safety, webview state reducer).
 - `pnpm build` bundles `dist/extension.js`, `dist/webview.js` and `dist/webview.css`; `pnpm package`
   produces `digbly-vscode-0.1.0.vsix`.
-- `node scripts/extract-i18n.mjs --check` is green: 146 UI keys translated in all 21 languages
+- `node scripts/extract-i18n.mjs --check` is green: 151 UI keys translated in all 21 languages
   (reusing the Digbly desktop catalogs where the source string matched, translating the rest).
 - Backend: `project-builder` migration `0077_seed_vscode_oauth_client` (chained on
   `0073_seed_next_app_template`) idempotently seeds the `digbly-vscode` loopback OAuth client;
@@ -303,14 +303,14 @@ Deviations / decisions made during implementation:
 Not implemented (deferred as planned): skills, `read_document`, subagents/workflow/team tasks, MCP
 proxy, goals/schedules, worktrees, CodeGraph/`project_graph`, integrated runtime, server project or
 workspace sync, remote-control tunnel, credits/billing UI, audit log file, image attachments in the
-composer, automatic compaction on threshold (only manual `/compact` is wired in the MVP UI).
+composer.
 
 Verification commands:
 
 ```bash
 cd ~/projects/digbly-vscode-ext
-pnpm check                                   # typecheck + 180 tests + build
-node scripts/extract-i18n.mjs --check        # 146 keys, 21 locales complete
+pnpm check                                   # typecheck + 188 tests + build
+node scripts/extract-i18n.mjs --check        # 151 keys, 21 locales complete
 pnpm package                                 # digbly-vscode-0.1.0.vsix
 
 cd ~/projects/project-builder/apps/api
@@ -319,6 +319,48 @@ cd ~/projects/project-builder/apps/api
   tests/test_oauth.py::test_vscode_client_authorizes_and_exchanges_a_code -q
 ```
 
+
+## Automatic compaction (DSH-style, 2026-12-22)
+
+Modeled on the DSH compaction policy (`dsh-compaction-basic`, verified against the installed
+`@deepseek-ai/dsh` 0.3.0-rc.4 docs):
+
+- **Setting**: `digbly.autoCompact` (boolean, default `true`; also a checkbox in the in-chat
+  Settings dialog). Off = manual `/compact` only and the previous aggressive-refit overflow path.
+- **Pressure trigger** (`pressure`, before every model request in `runAgent`): estimate
+  `messages + tool schemas`; when it exceeds the resolved policy budget
+  `min(window × 0.8, window − output − headroom)` (same formula as DSH; our existing
+  `ContextPolicy.budgetTokens`), run compaction.
+- **Prune first, then summarize** (matching DSH's `compaction-tool-result-pruner` →
+  `compaction-basic` order): `pruneToolResults` rewrites tool results above 8,192 characters to
+  4,096 head + omission marker + 1,024 tail; if that brings the request under budget, no model
+  call is made. Otherwise `compactMessages` summarizes the oldest span into a checkpoint while
+  keeping the newest user turns within `retainTokens` (16% of `window − output`) verbatim, with
+  the span capped to the budget. At most one extra summarization attempt runs while pressure
+  remains (`AUTO_COMPACT_RETRIES = 1`), matching DSH's `compactionRetries: 1`.
+- **Overflow recovery** (`overflow`): a provider `context_length_exceeded` rejection before any
+  visible output runs prune + summarize with a minimal tail (`keepRecentGroups: 2`, DSH's maximal
+  balanced head reduction), then retries the request once (`MAX_OVERFLOW_RETRIES = 1`, like DSH's
+  `maxOverflowRetries: 1`). If no safe reduction exists the previous aggressive refit is used.
+- **Reporting**: the loop emits a `compacted` event (`trigger`, `compactedTurns`, `savedTokens`,
+  `prunedToolResults`, `prunedChars`); the controller adds a localized info notice (3 new
+  message keys covering compact-only, prune-only and combined outcomes).
+- **Persistence/safety**: compaction operates on the loop's cloned conversation and the compacted
+  history flows through `turn_end.messages` (checkpoint survives reload); tool results are pruned
+  in the persisted model history while transcript items and spill files keep the full output;
+  failed summarization/empty span is non-fatal; Stop aborts the summarization call. System prompt,
+  tool schemas and a single indivisible message cannot be compacted, matching DSH's documented
+  limits.
+- **Differences from DSH** (documented in README Limitations): summarization uses the current
+  model route (no `summarizationProvider/Model` override), no per-model `modelPolicies` override
+  in the UI, no pre-step model-switch capacity check, and no durable log-recorded
+  `compaction/start|summary|end` transaction (a single extension-host process owns the
+  conversation; the checkpoint itself is persisted in the history).
+- **Tests** (`loop.test.ts`, `compaction.test.ts`, `contextBudget.test.ts`): compaction under
+  pressure before the request with summary call first (no tools); prune-only relief skipping the
+  summary call; overflow → summarize → retry; fallback to aggressive refit without compactable
+  history; no-op when disabled; summarizer failure continuing the turn; token-retention tail
+  selection; tool-result pruning idempotence.
 
 ## Code review and hardening (2026-12-22)
 
